@@ -9,11 +9,16 @@
     )
 )]
 
+pub mod blob;
 pub mod chunker;
 pub mod codec;
 pub mod crypto;
 pub mod error;
 pub mod id;
+pub mod model;
+pub mod pack;
+pub mod repo;
 pub mod storage;
+pub mod timefmt;
 
 pub use error::{Error, Result};
