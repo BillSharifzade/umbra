@@ -78,7 +78,9 @@ impl Sealer {
 
     pub fn seal(&mut self, keys: &Keys, kind: Kind, id: &Id, data: &[u8]) -> Result<Vec<u8>> {
         let compressed = match self.comp.as_mut() {
-            Some(c) if !data.is_empty() => Some(c.compress(data).map_err(|e| Error::io("compressing", e))?),
+            Some(c) if !data.is_empty() => {
+                Some(c.compress(data).map_err(|e| Error::io("compressing", e))?)
+            }
             _ => None,
         };
         let (codec, body) = match &compressed {
@@ -95,11 +97,16 @@ impl Sealer {
 /// Decrypt, decompress (never beyond `limit` bytes) and verify a blob.
 pub fn open_blob(keys: &Keys, kind: Kind, id: &Id, sealed: &[u8], limit: usize) -> Result<Vec<u8>> {
     let env = crypto::open(&keys.blob, &blob_ad(kind, id), sealed)?;
-    let (&codec, body) = env.split_first().ok_or_else(|| Error::corrupt("empty blob"))?;
+    let (&codec, body) = env
+        .split_first()
+        .ok_or_else(|| Error::corrupt("empty blob"))?;
     let data = match codec {
         CODEC_RAW => {
             if body.len() > limit {
-                return Err(Error::Limit(format!("blob of {} bytes exceeds {limit}", body.len())));
+                return Err(Error::Limit(format!(
+                    "blob of {} bytes exceeds {limit}",
+                    body.len()
+                )));
             }
             body.to_vec()
         }
@@ -113,7 +120,8 @@ pub fn open_blob(keys: &Keys, kind: Kind, id: &Id, sealed: &[u8], limit: usize) 
 }
 
 pub(crate) fn decompress_bounded(body: &[u8], limit: usize) -> Result<Vec<u8>> {
-    let mut dec = zstd::stream::read::Decoder::new(body).map_err(|e| Error::io("starting zstd", e))?;
+    let mut dec =
+        zstd::stream::read::Decoder::new(body).map_err(|e| Error::io("starting zstd", e))?;
     dec.window_log_max(MAX_WINDOW_LOG)
         .map_err(|e| Error::io("configuring zstd", e))?;
     let mut out = Vec::new();
@@ -121,7 +129,9 @@ pub(crate) fn decompress_bounded(body: &[u8], limit: usize) -> Result<Vec<u8>> {
         .read_to_end(&mut out)
         .map_err(|e| Error::corrupt(format!("zstd: {e}")))?;
     if out.len() > limit {
-        return Err(Error::Limit(format!("decompressed blob exceeds {limit} bytes")));
+        return Err(Error::Limit(format!(
+            "decompressed blob exceeds {limit} bytes"
+        )));
     }
     Ok(out)
 }
@@ -129,7 +139,13 @@ pub(crate) fn decompress_bounded(body: &[u8], limit: usize) -> Result<Vec<u8>> {
 /// Seal an envelope with an explicit codec and body. For tests that need to
 /// forge blobs a well-behaved writer would never produce.
 #[cfg(test)]
-pub(crate) fn seal_raw_envelope(keys: &Keys, kind: Kind, id: &Id, codec: u8, body: &[u8]) -> Vec<u8> {
+pub(crate) fn seal_raw_envelope(
+    keys: &Keys,
+    kind: Kind,
+    id: &Id,
+    codec: u8,
+    body: &[u8],
+) -> Vec<u8> {
     let mut env = vec![codec];
     env.extend_from_slice(body);
     crypto::seal(&keys.blob, &blob_ad(kind, id), &env).unwrap()
@@ -161,7 +177,10 @@ mod tests {
         let k = keys();
         let rep = vec![b'a'; 100_000];
         let id = blob_id(&k, Kind::Data, &rep);
-        let sealed = Sealer::new(3).unwrap().seal(&k, Kind::Data, &id, &rep).unwrap();
+        let sealed = Sealer::new(3)
+            .unwrap()
+            .seal(&k, Kind::Data, &id, &rep)
+            .unwrap();
         assert!(sealed.len() < 1000);
     }
 
@@ -169,7 +188,10 @@ mod tests {
     fn a_blob_is_bound_to_its_name_and_type() {
         let k = keys();
         let id = blob_id(&k, Kind::Data, b"hello");
-        let sealed = Sealer::new(3).unwrap().seal(&k, Kind::Data, &id, b"hello").unwrap();
+        let sealed = Sealer::new(3)
+            .unwrap()
+            .seal(&k, Kind::Data, &id, b"hello")
+            .unwrap();
         let other = blob_id(&k, Kind::Data, b"other");
         assert!(open_blob(&k, Kind::Data, &other, &sealed, 100).is_err());
         assert!(open_blob(&k, Kind::Tree, &id, &sealed, 100).is_err());
@@ -179,8 +201,14 @@ mod tests {
     fn contents_must_hash_to_the_name() {
         let k = keys();
         let wrong_id = blob_id(&k, Kind::Data, b"claimed");
-        let sealed = Sealer::new(0).unwrap().seal(&k, Kind::Data, &wrong_id, b"actual").unwrap();
-        assert!(matches!(open_blob(&k, Kind::Data, &wrong_id, &sealed, 100), Err(Error::Corrupt(_))));
+        let sealed = Sealer::new(0)
+            .unwrap()
+            .seal(&k, Kind::Data, &wrong_id, b"actual")
+            .unwrap();
+        assert!(matches!(
+            open_blob(&k, Kind::Data, &wrong_id, &sealed, 100),
+            Err(Error::Corrupt(_))
+        ));
     }
 
     #[test]
@@ -194,14 +222,21 @@ mod tests {
         let err = open_blob(&k, Kind::Data, &id, &sealed, 4 * 1024 * 1024).unwrap_err();
         assert!(matches!(err, Error::Limit(_)), "{err}");
         let raw_big = seal_raw_envelope(&k, Kind::Data, &id, CODEC_RAW, &vec![1u8; 5000]);
-        assert!(matches!(open_blob(&k, Kind::Data, &id, &raw_big, 1000), Err(Error::Limit(_))));
+        assert!(matches!(
+            open_blob(&k, Kind::Data, &id, &raw_big, 1000),
+            Err(Error::Limit(_))
+        ));
     }
 
     #[test]
     fn garbage_codec_and_garbage_zstd_are_errors_not_panics() {
         let k = keys();
         let id = Id([1; 32]);
-        for (codec, body) in [(7u8, &b"x"[..]), (CODEC_ZSTD, b"not zstd at all"), (CODEC_ZSTD, b"")] {
+        for (codec, body) in [
+            (7u8, &b"x"[..]),
+            (CODEC_ZSTD, b"not zstd at all"),
+            (CODEC_ZSTD, b""),
+        ] {
             let sealed = seal_raw_envelope(&k, Kind::Data, &id, codec, body);
             assert!(open_blob(&k, Kind::Data, &id, &sealed, 1000).is_err());
         }

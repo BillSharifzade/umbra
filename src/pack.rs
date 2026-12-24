@@ -59,10 +59,16 @@ impl PackBuilder {
     }
 
     pub fn push(&mut self, kind: Kind, id: Id, sealed: &[u8]) -> Result<()> {
-        let offset = u32::try_from(self.buf.len()).map_err(|_| Error::Limit("pack too large".into()))?;
+        let offset =
+            u32::try_from(self.buf.len()).map_err(|_| Error::Limit("pack too large".into()))?;
         let len = u32::try_from(sealed.len()).map_err(|_| Error::Limit("blob too large".into()))?;
         self.buf.extend_from_slice(sealed);
-        self.entries.push(BlobEntry { kind, id, offset, len });
+        self.entries.push(BlobEntry {
+            kind,
+            id,
+            offset,
+            len,
+        });
         Ok(())
     }
 
@@ -76,7 +82,8 @@ impl PackBuilder {
             w.varint(u64::from(e.len));
         }
         let sealed = crypto::seal(&keys.meta, &crypto::ad("packhdr", b""), &w.finish())?;
-        let hlen = u32::try_from(sealed.len()).map_err(|_| Error::Limit("pack header too large".into()))?;
+        let hlen = u32::try_from(sealed.len())
+            .map_err(|_| Error::Limit("pack header too large".into()))?;
         self.buf.extend_from_slice(&sealed);
         self.buf.extend_from_slice(&hlen.to_le_bytes());
         self.buf.extend_from_slice(MAGIC);
@@ -116,7 +123,12 @@ pub fn parse_trash_path(path: &str) -> Option<Id> {
 }
 
 /// Read and open the header of the pack at `path`, whose size is `size`.
-pub fn read_header(storage: &dyn Storage, keys: &Keys, path: &str, size: u64) -> Result<Vec<BlobEntry>> {
+pub fn read_header(
+    storage: &dyn Storage,
+    keys: &Keys,
+    path: &str,
+    size: u64,
+) -> Result<Vec<BlobEntry>> {
     if size < (FOOTER + crypto::SEAL_OVERHEAD) as u64 {
         return Err(Error::corrupt(format!("{path}: too short to be a pack")));
     }
@@ -149,10 +161,16 @@ fn parse_header(keys: &Keys, sealed: &[u8], body_len: u64) -> Result<Vec<BlobEnt
         let id = Id(r.array()?);
         let offset = r.u32()?;
         let len = r.u32()?;
-        if u64::from(offset) + u64::from(len) > body_len || (len as usize) <= crypto::SEAL_OVERHEAD {
+        if u64::from(offset) + u64::from(len) > body_len || (len as usize) <= crypto::SEAL_OVERHEAD
+        {
             return Err(Error::corrupt("blob lies outside the pack"));
         }
-        out.push(BlobEntry { kind, id, offset, len });
+        out.push(BlobEntry {
+            kind,
+            id,
+            offset,
+            len,
+        });
     }
     r.finish()?;
     Ok(out)
@@ -170,7 +188,11 @@ pub fn verify_bytes(keys: &Keys, name: &Id, bytes: &[u8]) -> Result<Vec<BlobEntr
         return Err(corrupt("bad footer"));
     }
     let mut lb = [0u8; 4];
-    lb.copy_from_slice(bytes.get(size - 8..size - 4).ok_or_else(|| corrupt("bad footer"))?);
+    lb.copy_from_slice(
+        bytes
+            .get(size - 8..size - 4)
+            .ok_or_else(|| corrupt("bad footer"))?,
+    );
     let hlen = u32::from_le_bytes(lb) as usize;
     let body_len = size
         .checked_sub(FOOTER + hlen)
@@ -197,7 +219,8 @@ mod tests {
         let mut p = PackBuilder::new();
         for d in items {
             let id = blob_id(k, Kind::Data, d);
-            p.push(Kind::Data, id, &s.seal(k, Kind::Data, &id, d).unwrap()).unwrap();
+            p.push(Kind::Data, id, &s.seal(k, Kind::Data, &id, d).unwrap())
+                .unwrap();
         }
         p.finish(k).unwrap()
     }
@@ -211,7 +234,10 @@ mod tests {
         st.put(&path, &fin.bytes).unwrap();
         let entries = read_header(&st, &k, &path, fin.bytes.len() as u64).unwrap();
         assert_eq!(entries, fin.entries);
-        assert_eq!(verify_bytes(&k, &fin.name, &fin.bytes).unwrap(), fin.entries);
+        assert_eq!(
+            verify_bytes(&k, &fin.name, &fin.bytes).unwrap(),
+            fin.entries
+        );
         assert_eq!(parse_pack_path(&path), Some(fin.name));
     }
 
@@ -233,7 +259,10 @@ mod tests {
     fn header_reader_rejects_junk_without_panicking() {
         let k = keys();
         let st = MemoryStorage::new();
-        for (i, junk) in [&b""[..], b"tiny", &[0u8; 100], &[0xff; 100]].iter().enumerate() {
+        for (i, junk) in [&b""[..], b"tiny", &[0u8; 100], &[0xff; 100]]
+            .iter()
+            .enumerate()
+        {
             let path = format!("packs/aa/junk{i}");
             st.put(&path, junk).unwrap();
             assert!(read_header(&st, &k, &path, junk.len() as u64).is_err());

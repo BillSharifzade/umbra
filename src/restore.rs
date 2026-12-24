@@ -16,8 +16,8 @@ use std::io::{Seek, SeekFrom, Write};
 use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use rustix::fs::{AtFlags, Mode, OFlags, Timespec, Timestamps, UTIME_OMIT};
@@ -75,23 +75,41 @@ fn safe_mode(mode: u32) -> Mode {
 }
 
 fn set_times<Fd: AsFd>(fd: Fd, t: Time) -> std::io::Result<()> {
-    let omit = Timespec { tv_sec: 0, tv_nsec: UTIME_OMIT };
-    rustix::fs::futimens(fd, &Timestamps { last_access: omit, last_modification: ts(t) }).map_err(os)
+    let omit = Timespec {
+        tv_sec: 0,
+        tv_nsec: UTIME_OMIT,
+    };
+    rustix::fs::futimens(
+        fd,
+        &Timestamps {
+            last_access: omit,
+            last_modification: ts(t),
+        },
+    )
+    .map_err(os)
 }
 
-pub fn restore(repo: &Repository, root_tree: &Id, dest: &Path, opts: &RestoreOptions) -> Result<RestoreReport> {
+pub fn restore(
+    repo: &Repository,
+    root_tree: &Id,
+    dest: &Path,
+    opts: &RestoreOptions,
+) -> Result<RestoreReport> {
     let started = Instant::now();
     let index = repo.load_index()?;
     let mut tree_id = *root_tree;
     let mut single: Option<Entry> = None;
     if let Some(only) = &opts.only {
         for (i, comp) in only.split('/').filter(|c| !c.is_empty()).enumerate() {
-            check_entry_name(comp.as_bytes()).map_err(|_| Error::Usage(format!("bad path component {comp:?}")))?;
+            check_entry_name(comp.as_bytes())
+                .map_err(|_| Error::Usage(format!("bad path component {comp:?}")))?;
             if i >= MAX_DEPTH {
                 return Err(Error::Limit("path too deep".into()));
             }
             if single.is_some() {
-                return Err(Error::Usage(format!("{only:?}: a file has no entries below it")));
+                return Err(Error::Usage(format!(
+                    "{only:?}: a file has no entries below it"
+                )));
             }
             let tree = repo.read_tree(&index, &tree_id)?;
             let entry = tree
@@ -115,7 +133,9 @@ pub fn restore(repo: &Repository, root_tree: &Id, dest: &Path, opts: &RestoreOpt
     .map_err(|e| Error::io(format!("opening {}", dest.display()), os(e)))?;
 
     let threads = if opts.threads == 0 {
-        std::thread::available_parallelism().map_or(2, usize::from).clamp(1, 4)
+        std::thread::available_parallelism()
+            .map_or(2, usize::from)
+            .clamp(1, 4)
     } else {
         opts.threads
     };
@@ -225,22 +245,31 @@ impl Ctx<'_> {
                     self.fail(&shown, os(e));
                     return;
                 }
-                let omit = Timespec { tv_sec: 0, tv_nsec: UTIME_OMIT };
+                let omit = Timespec {
+                    tv_sec: 0,
+                    tv_nsec: UTIME_OMIT,
+                };
                 let _ = rustix::fs::utimensat(
                     dirfd,
                     name_c,
-                    &Timestamps { last_access: omit, last_modification: ts(entry.mtime) },
+                    &Timestamps {
+                        last_access: omit,
+                        last_modification: ts(entry.mtime),
+                    },
                     AtFlags::SYMLINK_NOFOLLOW,
                 );
                 self.report.symlinks += 1;
             }
             Content::File { size, chunks } => {
-                if let Some(max) = self.opts.max_bytes {
-                    if self.report.bytes.saturating_add(*size) > max {
-                        self.budget_exhausted = true;
-                        self.fail(&shown, Error::Limit(format!("restore would exceed --max-bytes {max}")));
-                        return;
-                    }
+                if let Some(max) = self.opts.max_bytes
+                    && self.report.bytes.saturating_add(*size) > max
+                {
+                    self.budget_exhausted = true;
+                    self.fail(
+                        &shown,
+                        Error::Limit(format!("restore would exceed --max-bytes {max}")),
+                    );
+                    return;
                 }
                 match self.file(dirfd, name_c, entry, *size, chunks) {
                     Ok(()) => {
@@ -257,7 +286,14 @@ impl Ctx<'_> {
         }
     }
 
-    fn file(&self, dirfd: &OwnedFd, name: &std::ffi::OsStr, entry: &Entry, size: u64, chunks: &[ChunkRef]) -> Result<()> {
+    fn file(
+        &self,
+        dirfd: &OwnedFd,
+        name: &std::ffi::OsStr,
+        entry: &Entry,
+        size: u64,
+        chunks: &[ChunkRef],
+    ) -> Result<()> {
         let fd = rustix::fs::openat(
             dirfd,
             name,
@@ -272,17 +308,21 @@ impl Ctx<'_> {
             for (c, blob) in group.iter().zip(blobs) {
                 let data = blob?;
                 if data.len() != c.len as usize {
-                    return Err(Error::corrupt("chunk length differs from the directory entry"));
+                    return Err(Error::corrupt(
+                        "chunk length differs from the directory entry",
+                    ));
                 }
                 if data.len() >= 4096 && data.iter().all(|&b| b == 0) {
-                    file.seek(SeekFrom::Current(i64::from(c.len))).ctx(|| "seeking".to_string())?;
+                    file.seek(SeekFrom::Current(i64::from(c.len)))
+                        .ctx(|| "seeking".to_string())?;
                 } else {
                     file.write_all(&data).ctx(|| "writing".to_string())?;
                 }
             }
         }
         file.set_len(size).ctx(|| "sizing file".to_string())?;
-        rustix::fs::fchmod(&file, safe_mode(entry.mode)).map_err(|e| Error::io("setting mode", os(e)))?;
+        rustix::fs::fchmod(&file, safe_mode(entry.mode))
+            .map_err(|e| Error::io("setting mode", os(e)))?;
         set_times(&file, entry.mtime).ctx(|| "setting times".to_string())?;
         Ok(())
     }
@@ -293,7 +333,8 @@ impl Ctx<'_> {
         if group.len() < 2 || self.threads < 2 {
             return group.iter().map(get).collect();
         }
-        let slots: Mutex<Vec<Option<Result<Vec<u8>>>>> = Mutex::new((0..group.len()).map(|_| None).collect());
+        let slots: Mutex<Vec<Option<Result<Vec<u8>>>>> =
+            Mutex::new((0..group.len()).map(|_| None).collect());
         let next = AtomicUsize::new(0);
         std::thread::scope(|s| {
             for _ in 0..self.threads.min(group.len()) {
@@ -302,10 +343,10 @@ impl Ctx<'_> {
                         let i = next.fetch_add(1, Ordering::Relaxed);
                         let Some(c) = group.get(i) else { break };
                         let r = get(c);
-                        if let Ok(mut g) = slots.lock() {
-                            if let Some(slot) = g.get_mut(i) {
-                                *slot = Some(r);
-                            }
+                        if let Ok(mut g) = slots.lock()
+                            && let Some(slot) = g.get_mut(i)
+                        {
+                            *slot = Some(r);
                         }
                     }
                 });

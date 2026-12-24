@@ -96,7 +96,12 @@ impl Config {
         };
         kdf.validate()?;
         chunk.validate()?;
-        Ok(Self { repo_id, kdf, salt, chunk })
+        Ok(Self {
+            repo_id,
+            kdf,
+            salt,
+            chunk,
+        })
     }
 }
 
@@ -146,7 +151,9 @@ impl Repository {
         let bytes = match storage.get("config") {
             Ok(b) => b,
             Err(Error::NotFound(_)) => {
-                return Err(Error::Usage("no umbra repository here (config not found)".into()));
+                return Err(Error::Usage(
+                    "no umbra repository here (config not found)".into(),
+                ));
             }
             Err(e) => return Err(e),
         };
@@ -181,7 +188,11 @@ impl Repository {
     /// Re-wrap the master key under a new passphrase. Nothing else in the
     /// repository is touched: no data is re-encrypted. Replaces the config
     /// atomically, so a crash leaves the old or the new passphrase working.
-    pub fn change_passphrase(&mut self, new_passphrase: &[u8], kdf: Option<KdfParams>) -> Result<()> {
+    pub fn change_passphrase(
+        &mut self,
+        new_passphrase: &[u8],
+        kdf: Option<KdfParams>,
+    ) -> Result<()> {
         if new_passphrase.is_empty() {
             return Err(Error::Usage("the passphrase must not be empty".into()));
         }
@@ -232,9 +243,17 @@ impl Repository {
             })
     }
 
-    pub(crate) fn open_meta(&self, kind: &str, id: &Id, sealed: &[u8], limit: usize) -> Result<Vec<u8>> {
+    pub(crate) fn open_meta(
+        &self,
+        kind: &str,
+        id: &Id,
+        sealed: &[u8],
+        limit: usize,
+    ) -> Result<Vec<u8>> {
         if sealed.len() > limit + crypto::SEAL_OVERHEAD {
-            return Err(Error::Limit(format!("{kind} object larger than {limit} bytes")));
+            return Err(Error::Limit(format!(
+                "{kind} object larger than {limit} bytes"
+            )));
         }
         crypto::open(&self.keys.meta, &crypto::ad(kind, &id.0), sealed)
     }
@@ -245,7 +264,12 @@ impl Repository {
         let mut ok = Vec::new();
         let mut odd = Vec::new();
         for e in self.storage.list(&format!("{dir}/"))? {
-            match e.name.strip_prefix(dir).and_then(|r| r.strip_prefix('/')).and_then(Id::from_hex) {
+            match e
+                .name
+                .strip_prefix(dir)
+                .and_then(|r| r.strip_prefix('/'))
+                .and_then(Id::from_hex)
+            {
                 Some(id) => ok.push((id, e.size)),
                 None => odd.push(e.name),
             }
@@ -278,10 +302,14 @@ impl Repository {
                 Err(e) => bad.push((format!("snapshots/{}", id.hex()), e)),
             }
         }
-        items.sort_by(|a, b| (a.snap.time, a.id).cmp(&(b.snap.time, b.id)));
+        items.sort_by_key(|a| (a.snap.time, a.id));
         let (tombs, _) = self.list_ids("tombstones")?;
         let tombstones = tombs.into_iter().map(|(id, _)| id).collect();
-        Ok(SnapshotSet { items, bad, tombstones })
+        Ok(SnapshotSet {
+            items,
+            bad,
+            tombstones,
+        })
     }
 
     pub fn read_tree(&self, index: &Index, id: &Id) -> Result<Tree> {
@@ -304,12 +332,18 @@ impl Repository {
             .ok_or_else(|| Error::NotFound(format!("{kind:?} blob {}", id.short(12))))?;
         let pack = index.pack(loc.pack);
         let path = pack.path();
-        let sealed = self.storage.get_range(&path, u64::from(loc.offset), u64::from(loc.len))?;
-        blob::open_blob(&self.keys, kind, id, &sealed, self.blob_limit(kind))
-            .map_err(|e| match e {
-                Error::Corrupt(m) => Error::corrupt(format!("{} blob {} in pack {}: {m}", kind_name(kind), id.short(12), pack.name.short(12))),
-                other => other,
-            })
+        let sealed = self
+            .storage
+            .get_range(&path, u64::from(loc.offset), u64::from(loc.len))?;
+        blob::open_blob(&self.keys, kind, id, &sealed, self.blob_limit(kind)).map_err(|e| match e {
+            Error::Corrupt(m) => Error::corrupt(format!(
+                "{} blob {} in pack {}: {m}",
+                kind_name(kind),
+                id.short(12),
+                pack.name.short(12)
+            )),
+            other => other,
+        })
     }
 
     /// Read every pack header. A pack that cannot be read is reported in
@@ -332,23 +366,35 @@ impl Repository {
                         let i = next.fetch_add(1, Ordering::Relaxed);
                         let Some(e) = listing.get(i) else { break };
                         let trashed = i >= trashed_from;
-                        let name = if trashed { pack::parse_trash_path(&e.name) } else { pack::parse_pack_path(&e.name) };
+                        let name = if trashed {
+                            pack::parse_trash_path(&e.name)
+                        } else {
+                            pack::parse_pack_path(&e.name)
+                        };
                         let r = name
                             .ok_or_else(|| Error::corrupt(format!("unexpected object {}", e.name)))
                             .and_then(|name| {
-                                let entries = pack::read_header(&*self.storage, &self.keys, &e.name, e.size)?;
-                                Ok(PackInfo { name, size: e.size, entries, trashed })
+                                let entries =
+                                    pack::read_header(&*self.storage, &self.keys, &e.name, e.size)?;
+                                Ok(PackInfo {
+                                    name,
+                                    size: e.size,
+                                    entries,
+                                    trashed,
+                                })
                             });
-                        if let Ok(mut g) = slots.lock() {
-                            if let Some(slot) = g.get_mut(i) {
-                                *slot = Some(r);
-                            }
+                        if let Ok(mut g) = slots.lock()
+                            && let Some(slot) = g.get_mut(i)
+                        {
+                            *slot = Some(r);
                         }
                     }
                 });
             }
         });
-        let slots = slots.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let slots = slots
+            .into_inner()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut packs = Vec::new();
         let mut damaged = Vec::new();
         for (e, slot) in listing.iter().zip(slots) {
@@ -394,7 +440,11 @@ impl Repository {
                 packs.push(Id(r.array()?));
             }
             r.finish()?;
-            out.push(Claim { sid, time: Time { secs, nanos: 0 }, packs });
+            out.push(Claim {
+                sid,
+                time: Time { secs, nanos: 0 },
+                packs,
+            });
         }
         Ok(out)
     }
@@ -406,7 +456,8 @@ impl Repository {
     }
 
     pub(crate) fn tombstone_valid(&self, snapshot: &Id) -> bool {
-        self.get_meta("tombstones", "tombstone", snapshot, 64).is_ok()
+        self.get_meta("tombstones", "tombstone", snapshot, 64)
+            .is_ok()
     }
 }
 
@@ -449,21 +500,33 @@ impl SnapshotSet {
                 .ok_or_else(|| Error::Usage("the repository has no snapshots".into()));
         }
         if spec.len() < 4 || !spec.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return Err(Error::Usage(format!("{spec:?} is not a snapshot id (use 4 or more hex digits, or `latest`)")));
+            return Err(Error::Usage(format!(
+                "{spec:?} is not a snapshot id (use 4 or more hex digits, or `latest`)"
+            )));
         }
         let spec = spec.to_ascii_lowercase();
         let mut hits = self.items.iter().filter(|r| r.id.hex().starts_with(&spec));
         match (hits.next(), hits.next()) {
             (Some(r), None) => Ok(r),
             (None, _) => Err(Error::Usage(format!("no snapshot matches {spec}"))),
-            _ => Err(Error::Usage(format!("{spec} matches more than one snapshot"))),
+            _ => Err(Error::Usage(format!(
+                "{spec} matches more than one snapshot"
+            ))),
         }
     }
 
     /// Snapshots that no other snapshot names as a predecessor.
     pub fn leaves(&self) -> Vec<Id> {
-        let named: IdSet = self.items.iter().flat_map(|r| r.snap.prev.iter().copied()).collect();
-        self.items.iter().map(|r| r.id).filter(|id| !named.contains(id)).collect()
+        let named: IdSet = self
+            .items
+            .iter()
+            .flat_map(|r| r.snap.prev.iter().copied())
+            .collect();
+        self.items
+            .iter()
+            .map(|r| r.id)
+            .filter(|id| !named.contains(id))
+            .collect()
     }
 }
 
@@ -487,7 +550,11 @@ pub struct PackInfo {
 
 impl PackInfo {
     pub fn path(&self) -> String {
-        if self.trashed { pack::trash_path(&self.name) } else { pack::pack_path(&self.name) }
+        if self.trashed {
+            pack::trash_path(&self.name)
+        } else {
+            pack::pack_path(&self.name)
+        }
     }
 }
 
@@ -515,7 +582,11 @@ impl Index {
                 });
             }
         }
-        Self { packs, map, damaged }
+        Self {
+            packs,
+            map,
+            damaged,
+        }
     }
 
     pub fn get(&self, id: &Id) -> Option<Loc> {
@@ -532,6 +603,7 @@ impl Index {
         self.map.len()
     }
 
+    #[allow(clippy::indexing_slicing)]
     pub fn pack(&self, i: u32) -> &PackInfo {
         // `pack` values come only from `new`, which indexes `packs`.
         &self.packs[i as usize]
@@ -539,7 +611,9 @@ impl Index {
 
     /// The pack that holds the blob, unless it is only in the trash.
     pub fn pack_of(&self, id: &Id) -> Option<Id> {
-        self.get(id).filter(|l| !l.trashed).map(|l| self.pack(l.pack).name)
+        self.get(id)
+            .filter(|l| !l.trashed)
+            .map(|l| self.pack(l.pack).name)
     }
 }
 
@@ -549,13 +623,21 @@ pub(crate) mod testutil {
     use crate::storage::MemoryStorage;
 
     pub(crate) fn fast_kdf() -> KdfParams {
-        KdfParams { memory_kib: 64, iterations: 1, lanes: 1 }
+        KdfParams {
+            memory_kib: 64,
+            iterations: 1,
+            lanes: 1,
+        }
     }
 
     pub(crate) fn small_opts() -> InitOptions {
         InitOptions {
             kdf: fast_kdf(),
-            chunk: ChunkParams { min: 256, avg: 1024, max: 4096 },
+            chunk: ChunkParams {
+                min: 256,
+                avg: 1024,
+                max: 4096,
+            },
         }
     }
 
@@ -578,8 +660,14 @@ mod tests {
         let id = repo.config().repo_id;
         let again = Repository::open(Arc::new(st.clone()), b"pw").unwrap();
         assert_eq!(again.config().repo_id, id);
-        assert!(matches!(Repository::open(Arc::new(st.clone()), b"nope"), Err(Error::WrongPassphrase)));
-        assert!(matches!(Repository::open(Arc::new(st.clone()), b""), Err(Error::WrongPassphrase)));
+        assert!(matches!(
+            Repository::open(Arc::new(st.clone()), b"nope"),
+            Err(Error::WrongPassphrase)
+        ));
+        assert!(matches!(
+            Repository::open(Arc::new(st.clone()), b""),
+            Err(Error::WrongPassphrase)
+        ));
         assert!(Repository::init(Arc::new(st.clone()), b"x", small_opts()).is_err());
         assert!(matches!(
             Repository::open(Arc::new(MemoryStorage::new()), b"pw"),
@@ -595,7 +683,10 @@ mod tests {
             let mut bad = good.clone();
             bad[i] ^= 1;
             st.put("config", &bad).unwrap();
-            assert!(Repository::open(Arc::new(st.clone()), b"pw").is_err(), "byte {i}");
+            assert!(
+                Repository::open(Arc::new(st.clone()), b"pw").is_err(),
+                "byte {i}"
+            );
         }
         st.put("config", &good[..good.len() - 1]).unwrap();
         assert!(Repository::open(Arc::new(st.clone()), b"pw").is_err());
@@ -617,7 +708,8 @@ mod tests {
         let before_key = *repo.master;
         let other = Id([8; 32]);
         st.put("packs/aa/keep", b"untouched").unwrap();
-        repo.put_meta("snapshots", "snapshot", &other, b"payload").unwrap();
+        repo.put_meta("snapshots", "snapshot", &other, b"payload")
+            .unwrap();
         let objects_before = st.snapshot();
         repo.change_passphrase(b"new one", None).unwrap();
         let mut objects_after = st.snapshot();
@@ -626,10 +718,18 @@ mod tests {
         let old_cfg = objects_before.remove("config").unwrap();
         assert_ne!(new_cfg, old_cfg);
         assert_eq!(objects_before, objects_after);
-        assert!(matches!(Repository::open(Arc::new(st.clone()), b"pw"), Err(Error::WrongPassphrase)));
+        assert!(matches!(
+            Repository::open(Arc::new(st.clone()), b"pw"),
+            Err(Error::WrongPassphrase)
+        ));
         let reopened = Repository::open(Arc::new(st), b"new one").unwrap();
         assert_eq!(*reopened.master, before_key);
-        assert_eq!(reopened.get_meta("snapshots", "snapshot", &other, 100).unwrap(), b"payload");
+        assert_eq!(
+            reopened
+                .get_meta("snapshots", "snapshot", &other, 100)
+                .unwrap(),
+            b"payload"
+        );
     }
 
     #[test]
@@ -639,9 +739,11 @@ mod tests {
         let b = Id([2; 32]);
         repo.put_meta("snapshots", "snapshot", &a, b"x").unwrap();
         let sealed = st.get(&Repository::meta_path("snapshots", &a)).unwrap();
-        st.put(&Repository::meta_path("snapshots", &b), &sealed).unwrap();
+        st.put(&Repository::meta_path("snapshots", &b), &sealed)
+            .unwrap();
         assert!(repo.get_meta("snapshots", "snapshot", &b, 100).is_err());
-        st.put(&Repository::meta_path("tombstones", &a), &sealed).unwrap();
+        st.put(&Repository::meta_path("tombstones", &a), &sealed)
+            .unwrap();
         assert!(repo.get_meta("tombstones", "tombstone", &a, 100).is_err());
     }
 
@@ -654,7 +756,7 @@ mod tests {
             path: b"/".to_vec(),
             root: Id([0; 32]),
             prev: vec![],
-            stats: Default::default(),
+            stats: crate::model::Stats::default(),
         };
         let a = repo.write_snapshot(&mk(10)).unwrap();
         let b = repo.write_snapshot(&mk(20)).unwrap();

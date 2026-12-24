@@ -10,8 +10,8 @@ use std::time::Duration;
 use clap::{Args, Parser, Subcommand};
 use zeroize::Zeroizing;
 
-use umbra::chunker::ChunkParams;
 use umbra::check::{CheckOptions, check};
+use umbra::chunker::ChunkParams;
 use umbra::crypto::KdfParams;
 use umbra::diff::{Change, diff};
 use umbra::error::{Error, Result};
@@ -202,17 +202,34 @@ impl Style {
         Self { on }
     }
     fn accent(&self, s: &str) -> String {
-        if self.on { format!("\x1b[38;2;255;217;160m{s}\x1b[0m") } else { s.to_string() }
+        if self.on {
+            format!("\x1b[38;2;255;217;160m{s}\x1b[0m")
+        } else {
+            s.to_string()
+        }
     }
     fn dim(&self, s: &str) -> String {
-        if self.on { format!("\x1b[2m{s}\x1b[0m") } else { s.to_string() }
+        if self.on {
+            format!("\x1b[2m{s}\x1b[0m")
+        } else {
+            s.to_string()
+        }
     }
     fn bold(&self, s: &str) -> String {
-        if self.on { format!("\x1b[1m{s}\x1b[0m") } else { s.to_string() }
+        if self.on {
+            format!("\x1b[1m{s}\x1b[0m")
+        } else {
+            s.to_string()
+        }
     }
     fn head(&self, verb: &str, what: &str) {
         println!();
-        println!("  {}  {}  {}", self.bold("umbra"), self.accent(verb), self.dim(what));
+        println!(
+            "  {}  {}  {}",
+            self.bold("umbra"),
+            self.accent(verb),
+            self.dim(what)
+        );
         println!("  {}", self.dim(&"\u{2500}".repeat(56)));
     }
     fn row(&self, label: &str, value: &str) {
@@ -222,9 +239,17 @@ impl Style {
 
 // ---- plumbing --------------------------------------------------------------
 
-fn passphrase_from(file: Option<&Path>, env: &str, prompt: &str, confirm: bool) -> Result<Zeroizing<Vec<u8>>> {
+fn passphrase_from(
+    file: Option<&Path>,
+    env: &str,
+    prompt: &str,
+    confirm: bool,
+) -> Result<Zeroizing<Vec<u8>>> {
     if let Some(f) = file {
-        let text = Zeroizing::new(std::fs::read_to_string(f).map_err(|e| Error::io(format!("reading {}", f.display()), e))?);
+        let text = Zeroizing::new(
+            std::fs::read_to_string(f)
+                .map_err(|e| Error::io(format!("reading {}", f.display()), e))?,
+        );
         let line = text.lines().next().unwrap_or("");
         return Ok(Zeroizing::new(line.as_bytes().to_vec()));
     }
@@ -232,9 +257,14 @@ fn passphrase_from(file: Option<&Path>, env: &str, prompt: &str, confirm: bool) 
         return Ok(Zeroizing::new(Zeroizing::new(v).as_bytes().to_vec()));
     }
     if std::io::stdin().is_terminal() {
-        let first = Zeroizing::new(rpassword::prompt_password(prompt).map_err(|e| Error::io("reading passphrase", e))?);
+        let first = Zeroizing::new(
+            rpassword::prompt_password(prompt).map_err(|e| Error::io("reading passphrase", e))?,
+        );
         if confirm {
-            let again = Zeroizing::new(rpassword::prompt_password("Again: ").map_err(|e| Error::io("reading passphrase", e))?);
+            let again = Zeroizing::new(
+                rpassword::prompt_password("Again: ")
+                    .map_err(|e| Error::io("reading passphrase", e))?,
+            );
             if *first != *again {
                 return Err(Error::Usage("the passphrases differ".into()));
             }
@@ -242,8 +272,13 @@ fn passphrase_from(file: Option<&Path>, env: &str, prompt: &str, confirm: bool) 
         return Ok(Zeroizing::new(first.as_bytes().to_vec()));
     }
     let mut line = Zeroizing::new(String::new());
-    std::io::stdin().lock().read_line(&mut line).map_err(|e| Error::io("reading passphrase from stdin", e))?;
-    Ok(Zeroizing::new(line.trim_end_matches(['\n', '\r']).as_bytes().to_vec()))
+    std::io::stdin()
+        .lock()
+        .read_line(&mut line)
+        .map_err(|e| Error::io("reading passphrase from stdin", e))?;
+    Ok(Zeroizing::new(
+        line.trim_end_matches(['\n', '\r']).as_bytes().to_vec(),
+    ))
 }
 
 struct Ctx<'a> {
@@ -253,14 +288,18 @@ struct Ctx<'a> {
 
 impl Ctx<'_> {
     fn repo_dir(&self) -> Result<&Path> {
-        self.cli
-            .repo
-            .as_deref()
-            .ok_or_else(|| Error::Usage("no repository given: use --repo DIR or set UMBRA_REPO".into()))
+        self.cli.repo.as_deref().ok_or_else(|| {
+            Error::Usage("no repository given: use --repo DIR or set UMBRA_REPO".into())
+        })
     }
 
     fn pass(&self, prompt: &str, confirm: bool) -> Result<Zeroizing<Vec<u8>>> {
-        passphrase_from(self.cli.passphrase_file.as_deref(), "UMBRA_PASSPHRASE", prompt, confirm)
+        passphrase_from(
+            self.cli.passphrase_file.as_deref(),
+            "UMBRA_PASSPHRASE",
+            prompt,
+            confirm,
+        )
     }
 
     fn open(&self) -> Result<Repository> {
@@ -272,7 +311,8 @@ impl Ctx<'_> {
 }
 
 fn parse_age(s: &str) -> Result<i64> {
-    timefmt::parse_duration(s).ok_or_else(|| Error::Usage(format!("{s:?} is not an age like 30d, 12h or 90m")))
+    timefmt::parse_duration(s)
+        .ok_or_else(|| Error::Usage(format!("{s:?} is not an age like 30d, 12h or 90m")))
 }
 
 fn short(id: &Id) -> String {
@@ -283,21 +323,49 @@ fn short(id: &Id) -> String {
 
 fn cmd_init(cx: &Ctx, a: &InitArgs) -> Result<()> {
     let dir = cx.repo_dir()?;
-    let kib = a.kdf_memory_kib.unwrap_or_else(|| a.kdf_memory.saturating_mul(1024));
+    let kib = a
+        .kdf_memory_kib
+        .unwrap_or_else(|| a.kdf_memory.saturating_mul(1024));
     let avg = a.chunk_avg.saturating_mul(1024);
     let opts = InitOptions {
-        kdf: KdfParams { memory_kib: kib, iterations: a.kdf_passes, lanes: 4.min(kib / 8).max(1) },
-        chunk: ChunkParams { min: avg / 4, avg, max: avg.saturating_mul(4) },
+        kdf: KdfParams {
+            memory_kib: kib,
+            iterations: a.kdf_passes,
+            lanes: 4.min(kib / 8).max(1),
+        },
+        chunk: ChunkParams {
+            min: avg / 4,
+            avg,
+            max: avg.saturating_mul(4),
+        },
     };
     let pw = cx.pass("New passphrase: ", true)?;
     let storage = LocalStorage::create(dir)?;
     let repo = Repository::init(Arc::new(storage), &pw, opts)?;
     cx.style.head("init", &dir.display().to_string());
-    cx.style.row("created", &umbra::id::hex(&repo.config().repo_id));
-    cx.style.row("key", &format!("Argon2id, {} MiB, {} passes", opts.kdf.memory_kib / 1024, opts.kdf.iterations));
-    cx.style.row("chunks", &format!("{} avg, content-defined, secret boundaries", format::bytes(u64::from(avg))));
+    cx.style
+        .row("created", &umbra::id::hex(&repo.config().repo_id));
+    cx.style.row(
+        "key",
+        &format!(
+            "Argon2id, {} MiB, {} passes",
+            opts.kdf.memory_kib / 1024,
+            opts.kdf.iterations
+        ),
+    );
+    cx.style.row(
+        "chunks",
+        &format!(
+            "{} avg, content-defined, secret boundaries",
+            format::bytes(u64::from(avg))
+        ),
+    );
     println!();
-    println!("  {}", cx.style.dim("There is no way to recover the passphrase. Keep it somewhere safe."));
+    println!(
+        "  {}",
+        cx.style
+            .dim("There is no way to recover the passphrase. Keep it somewhere safe.")
+    );
     Ok(())
 }
 
@@ -348,13 +416,54 @@ fn cmd_save(cx: &Ctx, a: &SaveArgs) -> Result<()> {
     let st = &cx.style;
     st.head("save", &a.path.display().to_string());
     st.row("snapshot", &st.accent(&short(&rep.id)));
-    st.row("saved", &format!("{} files, {} dirs, {} links", format::count(s.files), format::count(s.dirs), format::count(s.symlinks)));
-    let rate = if rep.elapsed.as_secs_f64() > 0.0 { s.bytes as f64 / rep.elapsed.as_secs_f64() } else { 0.0 };
-    st.row("size", &format!("{}   {}", format::bytes(s.bytes), st.dim(&format!("{} in {}  ({}/s)", format::bytes(rep.bytes_read), format::duration(rep.elapsed), format::bytes(rate as u64)))));
-    let pct = if s.bytes == 0 { 0.0 } else { s.new_bytes as f64 * 100.0 / s.bytes as f64 };
-    st.row("stored", &format!("+{}   {}", st.accent(&format::bytes(s.new_bytes)), st.dim(&format!("{pct:.1}% of the size, {} new blobs", format::count(s.new_blobs)))));
+    st.row(
+        "saved",
+        &format!(
+            "{} files, {} dirs, {} links",
+            format::count(s.files),
+            format::count(s.dirs),
+            format::count(s.symlinks)
+        ),
+    );
+    let rate = if rep.elapsed.as_secs_f64() > 0.0 {
+        s.bytes as f64 / rep.elapsed.as_secs_f64()
+    } else {
+        0.0
+    };
+    st.row(
+        "size",
+        &format!(
+            "{}   {}",
+            format::bytes(s.bytes),
+            st.dim(&format!(
+                "{} in {}  ({}/s)",
+                format::bytes(rep.bytes_read),
+                format::duration(rep.elapsed),
+                format::bytes(rate as u64)
+            ))
+        ),
+    );
+    let pct = if s.bytes == 0 {
+        0.0
+    } else {
+        s.new_bytes as f64 * 100.0 / s.bytes as f64
+    };
+    st.row(
+        "stored",
+        &format!(
+            "+{}   {}",
+            st.accent(&format::bytes(s.new_bytes)),
+            st.dim(&format!(
+                "{pct:.1}% of the size, {} new blobs",
+                format::count(s.new_blobs)
+            ))
+        ),
+    );
     if rep.files_unchanged > 0 {
-        st.row("unchanged", &format!("{} files not re-read", format::count(rep.files_unchanged)));
+        st.row(
+            "unchanged",
+            &format!("{} files not re-read", format::count(rep.files_unchanged)),
+        );
     }
     if let Some(p) = rep.parent {
         st.row("parent", &short(&p));
@@ -363,17 +472,28 @@ fn cmd_save(cx: &Ctx, a: &SaveArgs) -> Result<()> {
         st.row("memory", &format!("peak {}", format::bytes(kib * 1024)));
     }
     for w in rep.warnings.iter().take(20) {
-        eprintln!("  {} {}", st.accent("warning"), format::printable(w.as_bytes()));
+        eprintln!(
+            "  {} {}",
+            st.accent("warning"),
+            format::printable(w.as_bytes())
+        );
     }
     if rep.warnings.len() > 20 {
-        eprintln!("  {} {} more warnings", st.accent("warning"), rep.warnings.len() - 20);
+        eprintln!(
+            "  {} {} more warnings",
+            st.accent("warning"),
+            rep.warnings.len() - 20
+        );
     }
     Ok(())
 }
 
 fn peak_rss_kib() -> Option<u64> {
     let s = std::fs::read_to_string("/proc/self/status").ok()?;
-    s.lines().find_map(|l| l.strip_prefix("VmHWM:")).and_then(|v| v.split_whitespace().next()).and_then(|n| n.parse().ok())
+    s.lines()
+        .find_map(|l| l.strip_prefix("VmHWM:"))
+        .and_then(|v| v.split_whitespace().next())
+        .and_then(|n| n.parse().ok())
 }
 
 fn cmd_list(cx: &Ctx) -> Result<()> {
@@ -384,7 +504,13 @@ fn cmd_list(cx: &Ctx) -> Result<()> {
     if set.items.is_empty() {
         println!("  {}", st.dim("no snapshots yet"));
     } else {
-        println!("  {}", st.dim(&format!("{:<9} {:<20} {:>8} {:>10} {:>10}  {}", "ID", "SAVED (UTC)", "FILES", "SIZE", "ADDED", "PATH")));
+        println!(
+            "  {}",
+            st.dim(&format!(
+                "{:<9} {:<20} {:>8} {:>10} {:>10}  {}",
+                "ID", "SAVED (UTC)", "FILES", "SIZE", "ADDED", "PATH"
+            ))
+        );
         for r in &set.items {
             let s = &r.snap.stats;
             println!(
@@ -408,21 +534,70 @@ fn cmd_restore(cx: &Ctx, a: &RestoreArgs) -> Result<()> {
     let repo = cx.open()?;
     let set = repo.load_snapshots()?;
     let rec = set.resolve(&a.snapshot)?;
-    let max = a.max_size.as_deref().map(|s| format::parse_size(s).ok_or_else(|| Error::Usage(format!("{s:?} is not a size like 500M or 10G")))).transpose()?;
-    let rep = restore(&repo, &rec.snap.root, &a.dest, &RestoreOptions { only: a.only.clone(), max_bytes: max, threads: 0 })?;
+    let max = a
+        .max_size
+        .as_deref()
+        .map(|s| {
+            format::parse_size(s)
+                .ok_or_else(|| Error::Usage(format!("{s:?} is not a size like 500M or 10G")))
+        })
+        .transpose()?;
+    let rep = restore(
+        &repo,
+        &rec.snap.root,
+        &a.dest,
+        &RestoreOptions {
+            only: a.only.clone(),
+            max_bytes: max,
+            threads: 0,
+        },
+    )?;
     let st = &cx.style;
-    st.head("restore", &format!("{} -> {}", short(&rec.id), a.dest.display()));
-    st.row("restored", &format!("{} files, {} dirs, {} links", format::count(rep.files), format::count(rep.dirs), format::count(rep.symlinks)));
-    let rate = if rep.elapsed.as_secs_f64() > 0.0 { rep.bytes as f64 / rep.elapsed.as_secs_f64() } else { 0.0 };
-    st.row("size", &format!("{}   {}", format::bytes(rep.bytes), st.dim(&format!("in {}  ({}/s)", format::duration(rep.elapsed), format::bytes(rate as u64)))));
+    st.head(
+        "restore",
+        &format!("{} -> {}", short(&rec.id), a.dest.display()),
+    );
+    st.row(
+        "restored",
+        &format!(
+            "{} files, {} dirs, {} links",
+            format::count(rep.files),
+            format::count(rep.dirs),
+            format::count(rep.symlinks)
+        ),
+    );
+    let rate = if rep.elapsed.as_secs_f64() > 0.0 {
+        rep.bytes as f64 / rep.elapsed.as_secs_f64()
+    } else {
+        0.0
+    };
+    st.row(
+        "size",
+        &format!(
+            "{}   {}",
+            format::bytes(rep.bytes),
+            st.dim(&format!(
+                "in {}  ({}/s)",
+                format::duration(rep.elapsed),
+                format::bytes(rate as u64)
+            ))
+        ),
+    );
     if let Some(kib) = peak_rss_kib() {
         st.row("memory", &format!("peak {}", format::bytes(kib * 1024)));
     }
     if !rep.errors.is_empty() {
         for e in rep.errors.iter().take(20) {
-            eprintln!("  {} {}", st.accent("error"), format::printable(e.as_bytes()));
+            eprintln!(
+                "  {} {}",
+                st.accent("error"),
+                format::printable(e.as_bytes())
+            );
         }
-        return Err(Error::corrupt(format!("{} entries could not be restored", rep.errors.len())));
+        return Err(Error::corrupt(format!(
+            "{} entries could not be restored",
+            rep.errors.len()
+        )));
     }
     Ok(())
 }
@@ -441,13 +616,32 @@ fn cmd_diff(cx: &Ctx, a: &DiffArgs) -> Result<()> {
         let (mark, note) = match &c.change {
             Change::Added => {
                 added += c.files;
-                ("+", format!("{} files, {}", format::count(c.files), format::bytes(c.size_new)))
+                (
+                    "+",
+                    format!(
+                        "{} files, {}",
+                        format::count(c.files),
+                        format::bytes(c.size_new)
+                    ),
+                )
             }
             Change::Removed => {
                 removed += c.files;
-                ("-", format!("{} files, {}", format::count(c.files), format::bytes(c.size_old)))
+                (
+                    "-",
+                    format!(
+                        "{} files, {}",
+                        format::count(c.files),
+                        format::bytes(c.size_old)
+                    ),
+                )
             }
-            Change::Modified { content, mode, mtime, kind } => {
+            Change::Modified {
+                content,
+                mode,
+                mtime,
+                kind,
+            } => {
                 modified += 1;
                 let mut parts = Vec::new();
                 if *kind {
@@ -455,7 +649,11 @@ fn cmd_diff(cx: &Ctx, a: &DiffArgs) -> Result<()> {
                 }
                 if *content {
                     let d = i128::from(c.size_new) - i128::from(c.size_old);
-                    parts.push(format!("content {}{}", if d >= 0 { "+" } else { "-" }, format::bytes(d.unsigned_abs() as u64)));
+                    parts.push(format!(
+                        "content {}{}",
+                        if d >= 0 { "+" } else { "-" },
+                        format::bytes(d.unsigned_abs() as u64)
+                    ));
                 }
                 if *mode {
                     parts.push("mode".into());
@@ -473,23 +671,53 @@ fn cmd_diff(cx: &Ctx, a: &DiffArgs) -> Result<()> {
         println!("  {colored} {path:<44} {}", st.dim(&note));
     }
     println!();
-    println!("  {}", st.dim(&format!("{} added, {} removed, {} modified", format::count(added), format::count(removed), format::count(modified))));
+    println!(
+        "  {}",
+        st.dim(&format!(
+            "{} added, {} removed, {} modified",
+            format::count(added),
+            format::count(removed),
+            format::count(modified)
+        ))
+    );
     Ok(())
 }
 
 fn cmd_check(cx: &Ctx, a: &CheckArgs) -> Result<()> {
     let repo = cx.open()?;
     let started = std::time::Instant::now();
-    let rep = check(&repo, CheckOptions { read_data: a.read_data })?;
+    let rep = check(
+        &repo,
+        CheckOptions {
+            read_data: a.read_data,
+        },
+    )?;
     let st = &cx.style;
     st.head("check", &cx.repo_dir()?.display().to_string());
     st.row("snapshots", &format::count(rep.snapshots as u64));
     st.row("packs", &format::count(rep.packs as u64));
-    st.row("blobs", &format!("{} directories, {} chunks", format::count(rep.trees as u64), format::count(rep.chunks as u64)));
+    st.row(
+        "blobs",
+        &format!(
+            "{} directories, {} chunks",
+            format::count(rep.trees as u64),
+            format::count(rep.chunks as u64)
+        ),
+    );
     if a.read_data {
-        st.row("verified", &format!("{} read and decrypted in {}", format::bytes(rep.bytes_verified), format::duration(started.elapsed())));
+        st.row(
+            "verified",
+            &format!(
+                "{} read and decrypted in {}",
+                format::bytes(rep.bytes_verified),
+                format::duration(started.elapsed())
+            ),
+        );
     } else {
-        st.row("verified", &st.dim("structure only; use --read-data to decrypt every blob"));
+        st.row(
+            "verified",
+            &st.dim("structure only; use --read-data to decrypt every blob"),
+        );
     }
     for n in &rep.notes {
         st.row("note", &st.dim(n));
@@ -501,12 +729,20 @@ fn cmd_check(cx: &Ctx, a: &CheckArgs) -> Result<()> {
     } else {
         println!();
         for p in rep.problems.iter().take(50) {
-            println!("  {} {}  {}", st.accent("problem"), format::printable(p.object.as_bytes()), format::printable(p.what.as_bytes()));
+            println!(
+                "  {} {}  {}",
+                st.accent("problem"),
+                format::printable(p.object.as_bytes()),
+                format::printable(p.what.as_bytes())
+            );
         }
         if rep.problems.len() > 50 {
             println!("  ... and {} more", rep.problems.len() - 50);
         }
-        Err(Error::corrupt(format!("{} problems found", rep.problems.len())))
+        Err(Error::corrupt(format!(
+            "{} problems found",
+            rep.problems.len()
+        )))
     }
 }
 
@@ -526,7 +762,9 @@ fn cmd_prune(cx: &Ctx, a: &PruneArgs) -> Result<()> {
         forget,
     };
     if a.max_unused > 100 {
-        return Err(Error::Usage("--max-unused is a percentage from 0 to 100".into()));
+        return Err(Error::Usage(
+            "--max-unused is a percentage from 0 to 100".into(),
+        ));
     }
     let opts = PruneOptions {
         policy,
@@ -538,17 +776,49 @@ fn cmd_prune(cx: &Ctx, a: &PruneArgs) -> Result<()> {
     };
     let rep = prune(&repo, &opts)?;
     let st = &cx.style;
-    st.head(if a.dry_run { "prune (dry run)" } else { "prune" }, &cx.repo_dir()?.display().to_string());
-    st.row("snapshots", &format!("{} kept, {} forgotten", rep.kept, rep.forgotten.len()));
+    st.head(
+        if a.dry_run {
+            "prune (dry run)"
+        } else {
+            "prune"
+        },
+        &cx.repo_dir()?.display().to_string(),
+    );
+    st.row(
+        "snapshots",
+        &format!("{} kept, {} forgotten", rep.kept, rep.forgotten.len()),
+    );
     for id in &rep.forgotten {
         println!("  {}  {}", st.dim(&" ".repeat(10)), st.dim(&short(id)));
     }
     let verb = if a.dry_run { "would remove" } else { "removed" };
-    st.row("packs", &format!("{verb} {}, {} {} for rewrite", rep.packs_removed, if a.dry_run { "would mark" } else { "rewrote" }, rep.packs_rewritten));
+    st.row(
+        "packs",
+        &format!(
+            "{verb} {}, {} {} for rewrite",
+            rep.packs_removed,
+            if a.dry_run { "would mark" } else { "rewrote" },
+            rep.packs_rewritten
+        ),
+    );
     if rep.packs_protected > 0 {
-        st.row("protected", &format!("{} packs held by saves in progress", rep.packs_protected));
+        st.row(
+            "protected",
+            &format!("{} packs held by saves in progress", rep.packs_protected),
+        );
     }
-    st.row("space", &format!("{} {}", st.accent(&format::bytes(rep.bytes_freed)), if a.dry_run { "reclaimable" } else { "reclaimed" }));
+    st.row(
+        "space",
+        &format!(
+            "{} {}",
+            st.accent(&format::bytes(rep.bytes_freed)),
+            if a.dry_run {
+                "reclaimable"
+            } else {
+                "reclaimed"
+            }
+        ),
+    );
     for w in &rep.warnings {
         eprintln!("  {} {w}", st.accent("warning"));
     }
@@ -557,11 +827,19 @@ fn cmd_prune(cx: &Ctx, a: &PruneArgs) -> Result<()> {
 
 fn cmd_passwd(cx: &Ctx, a: &PasswdArgs) -> Result<()> {
     let mut repo = cx.open()?;
-    let new = passphrase_from(a.new_passphrase_file.as_deref(), "UMBRA_NEW_PASSPHRASE", "New passphrase: ", true)?;
+    let new = passphrase_from(
+        a.new_passphrase_file.as_deref(),
+        "UMBRA_NEW_PASSPHRASE",
+        "New passphrase: ",
+        true,
+    )?;
     repo.change_passphrase(&new, None)?;
     let st = &cx.style;
     st.head("passwd", &cx.repo_dir()?.display().to_string());
-    st.row("changed", "the repository key is wrapped by the new passphrase");
+    st.row(
+        "changed",
+        "the repository key is wrapped by the new passphrase",
+    );
     st.row("data", &st.dim("untouched; nothing was re-encrypted"));
     Ok(())
 }
@@ -571,7 +849,8 @@ fn cmd_sky(cx: &Ctx, a: &SkyArgs) -> Result<()> {
     let svg_rings = umbra::sky::MAX_RINGS;
     if let Some(path) = &a.svg {
         let sky = Sky::build(&repo, svg_rings)?;
-        std::fs::write(path, sky.svg()).map_err(|e| Error::io(format!("writing {}", path.display()), e))?;
+        std::fs::write(path, sky.svg())
+            .map_err(|e| Error::io(format!("writing {}", path.display()), e))?;
     }
     if a.no_terminal {
         return Ok(());
@@ -596,7 +875,10 @@ fn cmd_sky(cx: &Ctx, a: &SkyArgs) -> Result<()> {
 }
 
 fn run(cli: &Cli) -> Result<()> {
-    let cx = Ctx { cli, style: Style::detect() };
+    let cx = Ctx {
+        cli,
+        style: Style::detect(),
+    };
     match &cli.cmd {
         Cmd::Init(a) => cmd_init(&cx, a),
         Cmd::Save(a) => cmd_save(&cx, a),

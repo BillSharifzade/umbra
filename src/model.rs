@@ -116,10 +116,12 @@ impl Tree {
         for _ in 0..n {
             let name = r.bytes(MAX_NAME)?.to_vec();
             check_entry_name(&name)?;
-            if let Some(last) = entries.last().map(|e: &Entry| &e.name) {
-                if *last >= name {
-                    return Err(Error::corrupt("tree entries are not strictly sorted or repeat a name"));
-                }
+            if let Some(last) = entries.last().map(|e: &Entry| &e.name)
+                && *last >= name
+            {
+                return Err(Error::corrupt(
+                    "tree entries are not strictly sorted or repeat a name",
+                ));
             }
             let mode = r.u32()?;
             if mode > 0o7777 {
@@ -149,7 +151,9 @@ impl Tree {
                     }
                     Content::File { size, chunks }
                 }
-                1 => Content::Dir { tree: Id(r.array()?) },
+                1 => Content::Dir {
+                    tree: Id(r.array()?),
+                },
                 2 => {
                     let target = r.bytes(MAX_LINK_TARGET)?.to_vec();
                     if target.is_empty() || target.contains(&0) {
@@ -215,7 +219,16 @@ impl Snapshot {
             w.raw(&p.0);
         }
         let s = &self.stats;
-        for v in [s.files, s.dirs, s.symlinks, s.skipped, s.changed, s.bytes, s.new_bytes, s.new_blobs] {
+        for v in [
+            s.files,
+            s.dirs,
+            s.symlinks,
+            s.skipped,
+            s.changed,
+            s.bytes,
+            s.new_bytes,
+            s.new_blobs,
+        ] {
             w.varint(v);
         }
         w.finish()
@@ -279,13 +292,31 @@ mod tests {
         let content = prop_oneof![
             proptest::collection::vec((id.clone(), 0u32..10_000), 0..6).prop_map(|cs| {
                 let size = cs.iter().map(|c| u64::from(c.1)).sum();
-                Content::File { size, chunks: cs.into_iter().map(|(id, len)| ChunkRef { id, len }).collect() }
+                Content::File {
+                    size,
+                    chunks: cs
+                        .into_iter()
+                        .map(|(id, len)| ChunkRef { id, len })
+                        .collect(),
+                }
             }),
             id.prop_map(|tree| Content::Dir { tree }),
-            proptest::collection::vec(1u8..=255, 1..30).prop_map(|target| Content::Symlink { target }),
+            proptest::collection::vec(1u8..=255, 1..30)
+                .prop_map(|target| Content::Symlink { target }),
         ];
-        (name(), 0u32..0o10000, any::<i64>(), 0u32..1_000_000_000, content)
-            .prop_map(|(name, mode, secs, nanos, content)| Entry { name, mode, mtime: Time { secs, nanos }, content })
+        (
+            name(),
+            0u32..0o10000,
+            any::<i64>(),
+            0u32..1_000_000_000,
+            content,
+        )
+            .prop_map(|(name, mode, secs, nanos, content)| Entry {
+                name,
+                mode,
+                mtime: Time { secs, nanos },
+                content,
+            })
     }
 
     fn tree() -> impl Strategy<Value = Tree> {
@@ -341,7 +372,9 @@ mod tests {
                     name: bad.to_vec(),
                     mode: 0o644,
                     mtime: Time::default(),
-                    content: Content::Symlink { target: b"t".to_vec() },
+                    content: Content::Symlink {
+                        target: b"t".to_vec(),
+                    },
                 }],
             };
             assert!(t.encode().is_err(), "{bad:?}");

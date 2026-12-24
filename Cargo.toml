@@ -60,6 +60,8 @@ similar_names = "allow"
 needless_pass_by_value = "allow"
 return_self_not_must_use = "allow"
 struct_field_names = "allow"
+many_single_char_names = "allow"
+type_complexity = "allow"
 
 [profile.dev]
 debug = "line-tables-only"

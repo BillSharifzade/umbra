@@ -27,15 +27,21 @@ pub struct TreeCache<'a> {
 
 impl<'a> TreeCache<'a> {
     pub fn new(repo: &'a Repository, index: &'a Index) -> Self {
-        Self { repo, index, nodes: IdMap::default() }
+        Self {
+            repo,
+            index,
+            nodes: IdMap::default(),
+        }
     }
 
     pub fn node(&mut self, id: &Id) -> &Node {
         let (repo, index) = (self.repo, self.index);
-        self.nodes.entry(*id).or_insert_with(|| match repo.read_tree(index, id) {
-            Ok(t) => summarise(&t),
-            Err(e) => Node::Bad(e.to_string()),
-        })
+        self.nodes
+            .entry(*id)
+            .or_insert_with(|| match repo.read_tree(index, id) {
+                Ok(t) => summarise(&t),
+                Err(e) => Node::Bad(e.to_string()),
+            })
     }
 
     /// Visit every directory reachable from `root` that is not in `visited`,
@@ -70,7 +76,12 @@ fn summarise(t: &Tree) -> Node {
             Content::Symlink { .. } => symlinks += 1,
         }
     }
-    Node::Ok { children, chunks, files, symlinks }
+    Node::Ok {
+        children,
+        chunks,
+        files,
+        symlinks,
+    }
 }
 
 /// Everything a set of snapshots needs: directory blobs and chunk blobs.

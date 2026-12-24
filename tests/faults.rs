@@ -1,7 +1,15 @@
 //! Crash at every storage operation of `save` and `prune`, and run them
 //! against each other at every operation. After each, every snapshot that
 //! exists must restore exactly and `check --read-data` must pass.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    clippy::assert_is_empty,
+    clippy::manual_assert_eq,
+    clippy::items_after_statements
+)]
 
 mod common;
 
@@ -31,7 +39,11 @@ fn count_ops(base: &MemoryStorage, body: impl Fn(&Repository) -> umbra::Result<(
     f.ops()
 }
 
-fn all_crash_points(base: &MemoryStorage, expected: &[&Path], body: impl Fn(&Repository) -> umbra::Result<()>) -> u64 {
+fn all_crash_points(
+    base: &MemoryStorage,
+    expected: &[&Path],
+    body: impl Fn(&Repository) -> umbra::Result<()>,
+) -> u64 {
     let n = count_ops(base, &body);
     assert!(n > 5, "implausibly few operations: {n}");
     for op in 1..=n {
@@ -45,14 +57,20 @@ fn all_crash_points(base: &MemoryStorage, expected: &[&Path], body: impl Fn(&Rep
             // must be reported.
             let committed = open(&st).load_snapshots().unwrap().items.len();
             if r.is_ok() {
-                assert!(committed > base_count(&base), "op {op} after={after}: success without a snapshot");
+                assert!(
+                    committed > base_count(base),
+                    "op {op} after={after}: success without a snapshot"
+                );
             }
             assert_healthy(&st, expected);
             // And the repository can carry on: another save and a prune work.
             let again = open(&st);
             save_quiet(&again, expected[0]).unwrap();
             let stale = PruneOptions {
-                policy: Policy { keep_last: Some(10), ..Policy::default() },
+                policy: Policy {
+                    keep_last: Some(10),
+                    ..Policy::default()
+                },
                 now: Some(far_future()),
                 max_unused: 0.0,
                 ..PruneOptions::default()
@@ -108,13 +126,19 @@ fn a_crash_at_any_step_of_prune_never_loses_a_surviving_snapshot() {
             assert_healthy(&st, &[&t1, &t2, &t3]);
             let repo = open(&st);
             let newest = repo.load_snapshots().unwrap();
-            assert_eq!(newest.items.last().unwrap().snap.path, std::fs::canonicalize(&t3).unwrap().as_os_str().as_bytes());
+            assert_eq!(
+                newest.items.last().unwrap().snap.path,
+                std::fs::canonicalize(&t3).unwrap().as_os_str().as_bytes()
+            );
             // A later prune finishes the job (the crashed one's lock and
             // claims are old by then).
             prune(
                 &repo,
                 &PruneOptions {
-                    policy: Policy { keep_last: Some(1), ..Policy::default() },
+                    policy: Policy {
+                        keep_last: Some(1),
+                        ..Policy::default()
+                    },
                     max_unused: 0.0,
                     now: Some(far_future()),
                     ..PruneOptions::default()
@@ -159,7 +183,9 @@ fn a_save_that_runs_at_any_point_of_a_prune_never_ends_up_broken() {
         }
         assert_healthy(&st, &[&t1, &t2, &t3]);
     }
-    eprintln!("save during prune: {saved} saves committed, {refused} refused, over {n} interleavings");
+    eprintln!(
+        "save during prune: {saved} saves committed, {refused} refused, over {n} interleavings"
+    );
 }
 
 #[test]
@@ -181,7 +207,10 @@ fn a_prune_that_runs_at_any_point_of_a_save_never_breaks_that_save() {
             let r = prune(
                 &repo,
                 &PruneOptions {
-                    policy: Policy { forget: vec![repo.load_snapshots().unwrap().items[0].id], ..Policy::default() },
+                    policy: Policy {
+                        forget: vec![repo.load_snapshots().unwrap().items[0].id],
+                        ..Policy::default()
+                    },
                     max_unused: 0.0,
                     ..PruneOptions::default()
                 },
@@ -192,7 +221,10 @@ fn a_prune_that_runs_at_any_point_of_a_save_never_breaks_that_save() {
         let repo = Repository::open(Arc::new(f.clone()), b"pw");
         let r = repo.and_then(|repo| save_quiet(&repo, &t1));
         if op <= n {
-            assert!(pruned.lock().unwrap().is_some(), "hook at op {op} never ran");
+            assert!(
+                pruned.lock().unwrap().is_some(),
+                "hook at op {op} never ran"
+            );
         }
         if r.is_ok() {
             committed += 1;
@@ -200,8 +232,14 @@ fn a_prune_that_runs_at_any_point_of_a_save_never_breaks_that_save() {
         assert_healthy(&st, &[&t1, &t2, &t3]);
         let set = open(&st).load_snapshots().unwrap();
         if r.is_ok() {
-            assert!(set.items.iter().any(|s| s.id == *r.as_ref().unwrap()), "committed snapshot vanished");
+            assert!(
+                set.items.iter().any(|s| s.id == *r.as_ref().unwrap()),
+                "committed snapshot vanished"
+            );
         }
     }
-    eprintln!("prune during save: {committed} of {} saves committed", n + 1);
+    eprintln!(
+        "prune during save: {committed} of {} saves committed",
+        n + 1
+    );
 }

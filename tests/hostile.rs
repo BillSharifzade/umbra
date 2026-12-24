@@ -1,7 +1,15 @@
 //! Restoring from a repository whose contents were written by someone who is
 //! not on your side. The writer has the key (so the objects authenticate) but
 //! tries to make restore misbehave.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    clippy::assert_is_empty,
+    clippy::manual_assert_eq,
+    clippy::items_after_statements
+)]
 
 mod common;
 
@@ -21,7 +29,10 @@ use umbra::storage::{MemoryStorage, Storage};
 fn put_blob(repo: &Repository, st: &MemoryStorage, kind: Kind, plain: &[u8]) -> Id {
     let keys = repo.keys();
     let id = blob_id(keys, kind, plain);
-    let sealed = Sealer::new(3).unwrap().seal(keys, kind, &id, plain).unwrap();
+    let sealed = Sealer::new(3)
+        .unwrap()
+        .seal(keys, kind, &id, plain)
+        .unwrap();
     let mut b = PackBuilder::new();
     b.push(kind, id, &sealed).unwrap();
     let fin = b.finish(keys).unwrap();
@@ -80,7 +91,14 @@ fn unsafe_names_are_refused_and_nothing_escapes() {
     fs::create_dir(&outside).unwrap();
     let data = put_blob(&repo, &st, Kind::Data, b"payload");
     for bad in [&b".."[..], b"a/b", b"", b".", b"x\0y", b"../outside/evil"] {
-        let t = raw_tree(&[(bad, 0o644, E::File { size: 7, chunks: &[(data, 7)] })]);
+        let t = raw_tree(&[(
+            bad,
+            0o644,
+            E::File {
+                size: 7,
+                chunks: &[(data, 7)],
+            },
+        )]);
         let root = put_blob(&repo, &st, Kind::Tree, &t);
         let dest = tmp.path().join("dest");
         let rep = restore_forged(&repo, &root, &dest);
@@ -98,11 +116,26 @@ fn duplicate_names_cannot_turn_a_link_into_a_directory() {
     let outside = tmp.path().join("outside");
     fs::create_dir(&outside).unwrap();
     let data = put_blob(&repo, &st, Kind::Data, b"payload");
-    let inner = put_blob(&repo, &st, Kind::Tree, &raw_tree(&[(b"evil", 0o644, E::File { size: 7, chunks: &[(data, 7)] })]));
+    let inner = put_blob(
+        &repo,
+        &st,
+        Kind::Tree,
+        &raw_tree(&[(
+            b"evil",
+            0o644,
+            E::File {
+                size: 7,
+                chunks: &[(data, 7)],
+            },
+        )]),
+    );
     // "x" is a symlink to the outside directory, and then again a directory
     // whose child would be written through it.
     let target = outside.as_os_str().as_encoded_bytes().to_vec();
-    let t = raw_tree(&[(b"x", 0o777, E::Link(&target)), (b"x", 0o755, E::Dir(inner))]);
+    let t = raw_tree(&[
+        (b"x", 0o777, E::Link(&target)),
+        (b"x", 0o755, E::Dir(inner)),
+    ]);
     let root = put_blob(&repo, &st, Kind::Tree, &t);
     let dest = tmp.path().join("dest");
     let rep = restore_forged(&repo, &root, &dest);
@@ -121,14 +154,26 @@ fn links_are_recreated_but_never_followed() {
     let data = put_blob(&repo, &st, Kind::Data, b"payload");
     let t = raw_tree(&[
         (b"a-link", 0o777, E::Link(&target)),
-        (b"b-file", 0o644, E::File { size: 7, chunks: &[(data, 7)] }),
+        (
+            b"b-file",
+            0o644,
+            E::File {
+                size: 7,
+                chunks: &[(data, 7)],
+            },
+        ),
         (b"c-up", 0o777, E::Link(b"../../../../etc/passwd")),
     ]);
     let root = put_blob(&repo, &st, Kind::Tree, &t);
     let dest = tmp.path().join("dest");
     let rep = restore_forged(&repo, &root, &dest);
     assert!(rep.errors.is_empty(), "{:?}", rep.errors);
-    assert!(fs::symlink_metadata(dest.join("a-link")).unwrap().file_type().is_symlink());
+    assert!(
+        fs::symlink_metadata(dest.join("a-link"))
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
     assert_eq!(fs::read(outside.join("precious")).unwrap(), b"keep");
     assert_eq!(fs::read_dir(&outside).unwrap().count(), 1);
     assert_eq!(fs::read(dest.join("b-file")).unwrap(), b"payload");
@@ -139,7 +184,19 @@ fn destinations_that_could_be_hijacked_are_refused() {
     let (repo, st) = mem_repo();
     let tmp = tempfile::tempdir().unwrap();
     let data = put_blob(&repo, &st, Kind::Data, b"payload");
-    let root = put_blob(&repo, &st, Kind::Tree, &raw_tree(&[(b"f", 0o644, E::File { size: 7, chunks: &[(data, 7)] })]));
+    let root = put_blob(
+        &repo,
+        &st,
+        Kind::Tree,
+        &raw_tree(&[(
+            b"f",
+            0o644,
+            E::File {
+                size: 7,
+                chunks: &[(data, 7)],
+            },
+        )]),
+    );
     let real = tmp.path().join("real");
     fs::create_dir(&real).unwrap();
     // an existing non-empty directory
@@ -170,8 +227,22 @@ fn setuid_and_setgid_are_never_restored_but_sticky_is() {
         Kind::Tree,
         &raw_tree(&[
             (b"dir", 0o3777, E::Dir(sub)),
-            (b"suid", 0o4755, E::File { size: 7, chunks: &[(data, 7)] }),
-            (b"sgid", 0o2755, E::File { size: 7, chunks: &[(data, 7)] }),
+            (
+                b"suid",
+                0o4755,
+                E::File {
+                    size: 7,
+                    chunks: &[(data, 7)],
+                },
+            ),
+            (
+                b"sgid",
+                0o2755,
+                E::File {
+                    size: 7,
+                    chunks: &[(data, 7)],
+                },
+            ),
         ]),
     );
     let dest = tmp.path().join("dest");
@@ -193,8 +264,22 @@ fn a_chunk_that_is_not_the_length_the_directory_claims_removes_the_file() {
         &st,
         Kind::Tree,
         &raw_tree(&[
-            (b"liar", 0o644, E::File { size: 1000, chunks: &[(data, 1000)] }),
-            (b"truth", 0o644, E::File { size: 7, chunks: &[(data, 7)] }),
+            (
+                b"liar",
+                0o644,
+                E::File {
+                    size: 1000,
+                    chunks: &[(data, 1000)],
+                },
+            ),
+            (
+                b"truth",
+                0o644,
+                E::File {
+                    size: 7,
+                    chunks: &[(data, 7)],
+                },
+            ),
         ]),
     );
     let dest = tmp.path().join("dest");
@@ -214,13 +299,43 @@ fn the_byte_budget_stops_a_restore() {
         &st,
         Kind::Tree,
         &raw_tree(&[
-            (b"a", 0o644, E::File { size: 7, chunks: &[(data, 7)] }),
-            (b"b", 0o644, E::File { size: 7, chunks: &[(data, 7)] }),
-            (b"c", 0o644, E::File { size: 7, chunks: &[(data, 7)] }),
+            (
+                b"a",
+                0o644,
+                E::File {
+                    size: 7,
+                    chunks: &[(data, 7)],
+                },
+            ),
+            (
+                b"b",
+                0o644,
+                E::File {
+                    size: 7,
+                    chunks: &[(data, 7)],
+                },
+            ),
+            (
+                b"c",
+                0o644,
+                E::File {
+                    size: 7,
+                    chunks: &[(data, 7)],
+                },
+            ),
         ]),
     );
     let dest = tmp.path().join("dest");
-    let rep = restore(&repo, &root, &dest, &RestoreOptions { max_bytes: Some(14), ..Default::default() }).unwrap();
+    let rep = restore(
+        &repo,
+        &root,
+        &dest,
+        &RestoreOptions {
+            max_bytes: Some(14),
+            ..Default::default()
+        },
+    )
+    .unwrap();
     assert_eq!(rep.files, 2);
     assert_eq!(rep.errors.len(), 1);
     assert!(!dest.join("c").exists());
@@ -239,14 +354,35 @@ fn only_paths_cannot_climb_out() {
             &repo,
             &rec.snap.root,
             &tmp.path().join("out"),
-            &RestoreOptions { only: Some(bad.into()), ..Default::default() },
+            &RestoreOptions {
+                only: Some(bad.into()),
+                ..Default::default()
+            },
         );
         assert!(r.is_err(), "{bad}");
     }
     let dst = tmp.path().join("ok");
-    restore(&repo, &rec.snap.root, &dst, &RestoreOptions { only: Some("sub".into()), ..Default::default() }).unwrap();
+    restore(
+        &repo,
+        &rec.snap.root,
+        &dst,
+        &RestoreOptions {
+            only: Some("sub".into()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
     assert_eq!(fs::read(dst.join("c")).unwrap().len(), 10_000);
     let dst = tmp.path().join("one");
-    restore(&repo, &rec.snap.root, &dst, &RestoreOptions { only: Some("sub/c".into()), ..Default::default() }).unwrap();
+    restore(
+        &repo,
+        &rec.snap.root,
+        &dst,
+        &RestoreOptions {
+            only: Some("sub/c".into()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
     assert_eq!(fs::read(dst.join("c")).unwrap().len(), 10_000);
 }

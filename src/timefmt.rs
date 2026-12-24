@@ -33,7 +33,12 @@ pub fn format(t: Time) -> String {
     let days = t.secs.div_euclid(86_400);
     let rem = t.secs.rem_euclid(86_400);
     let (y, m, d) = civil(days);
-    format!("{y:04}-{m:02}-{d:02} {:02}:{:02}:{:02}", rem / 3600, rem % 3600 / 60, rem % 60)
+    format!(
+        "{y:04}-{m:02}-{d:02} {:02}:{:02}:{:02}",
+        rem / 3600,
+        rem % 3600 / 60,
+        rem % 60
+    )
 }
 
 pub fn format_date(t: Time) -> String {
@@ -73,8 +78,20 @@ mod tests {
     #[test]
     fn known_dates() {
         assert_eq!(format(Time { secs: 0, nanos: 0 }), "1970-01-01 00:00:00");
-        assert_eq!(format(Time { secs: 951_782_400, nanos: 0 }), "2000-02-29 00:00:00");
-        assert_eq!(format(Time { secs: 1_798_207_389, nanos: 0 }), "2026-12-25 14:03:09");
+        assert_eq!(
+            format(Time {
+                secs: 951_782_400,
+                nanos: 0
+            }),
+            "2000-02-29 00:00:00"
+        );
+        assert_eq!(
+            format(Time {
+                secs: 1_798_207_389,
+                nanos: 0
+            }),
+            "2026-12-25 14:03:09"
+        );
         assert_eq!(format(Time { secs: -1, nanos: 0 }), "1969-12-31 23:59:59");
     }
 

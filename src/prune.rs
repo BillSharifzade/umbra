@@ -79,7 +79,9 @@ impl Policy {
             }
             let buckets: [(Option<usize>, fn(Time) -> i64); 3] = [
                 (self.keep_daily, timefmt::day_number),
-                (self.keep_weekly, |t| (timefmt::day_number(t) + 3).div_euclid(7)),
+                (self.keep_weekly, |t| {
+                    (timefmt::day_number(t) + 3).div_euclid(7)
+                }),
                 (self.keep_monthly, timefmt::month_number),
             ];
             for (limit, bucket) in buckets {
@@ -145,7 +147,9 @@ pub struct PruneReport {
 
 pub fn prune(repo: &Repository, opts: &PruneOptions) -> Result<PruneReport> {
     if opts.policy.is_empty() {
-        return Err(Error::Usage("give at least one --keep-* rule or --forget".into()));
+        return Err(Error::Usage(
+            "give at least one --keep-* rule or --forget".into(),
+        ));
     }
     if !(0.0..=1.0).contains(&opts.max_unused) {
         return Err(Error::Usage("--max-unused must be between 0 and 1".into()));
@@ -157,7 +161,9 @@ pub fn prune(repo: &Repository, opts: &PruneOptions) -> Result<PruneReport> {
     let lock = Id::random()?;
     acquire(repo, &lock, now, opts.lock_ttl_secs)?;
     let out = run(repo, opts, now);
-    let _ = repo.storage().delete(&Repository::meta_path("locks", &lock));
+    let _ = repo
+        .storage()
+        .delete(&Repository::meta_path("locks", &lock));
     out
 }
 
@@ -180,7 +186,9 @@ fn acquire(repo: &Repository, mine: &Id, now: Time, ttl: i64) -> Result<()> {
         };
         if live {
             let _ = repo.storage().delete(&Repository::meta_path("locks", mine));
-            return Err(Error::Conflict("another prune is running (or died less than two hours ago)".into()));
+            return Err(Error::Conflict(
+                "another prune is running (or died less than two hours ago)".into(),
+            ));
         }
         let _ = repo.storage().delete(&Repository::meta_path("locks", &id));
     }
@@ -189,7 +197,10 @@ fn acquire(repo: &Repository, mine: &Id, now: Time, ttl: i64) -> Result<()> {
 
 fn run(repo: &Repository, opts: &PruneOptions, now: Time) -> Result<PruneReport> {
     let st = repo.storage();
-    let mut rep = PruneReport { dry_run: opts.dry_run, ..PruneReport::default() };
+    let mut rep = PruneReport {
+        dry_run: opts.dry_run,
+        ..PruneReport::default()
+    };
 
     if !opts.dry_run {
         // Packs set aside by an interrupted prune go back; they are judged
@@ -226,7 +237,8 @@ fn run(repo: &Repository, opts: &PruneOptions, now: Time) -> Result<PruneReport>
     // Mark.
     let index = repo.load_index()?;
     for (name, e) in &index.damaged {
-        rep.warnings.push(format!("pack {name} is damaged and was left alone: {e}"));
+        rep.warnings
+            .push(format!("pack {name} is damaged and was left alone: {e}"));
     }
     let mut cache = TreeCache::new(repo, &index);
     let roots: Vec<Id> = kept.iter().map(|r| r.snap.root).collect();
@@ -237,7 +249,12 @@ fn run(repo: &Repository, opts: &PruneOptions, now: Time) -> Result<PruneReport>
             id.short(12)
         )));
     }
-    let needed: Vec<Id> = live.trees.iter().copied().chain(live.chunks.keys().copied()).collect();
+    let needed: Vec<Id> = live
+        .trees
+        .iter()
+        .copied()
+        .chain(live.chunks.keys().copied())
+        .collect();
     let missing = needed.iter().filter(|id| index.get(id).is_none()).count();
     if missing > 0 {
         return Err(Error::corrupt(format!(
@@ -249,11 +266,14 @@ fn run(repo: &Repository, opts: &PruneOptions, now: Time) -> Result<PruneReport>
     let mut live_bytes = vec![0u64; index.packs.len()];
     let mut live_count = vec![0usize; index.packs.len()];
     for id in &needed {
-        if let Some(loc) = index.get(id) {
-            if let (Some(b), Some(c)) = (live_bytes.get_mut(loc.pack as usize), live_count.get_mut(loc.pack as usize)) {
-                *b += u64::from(loc.len);
-                *c += 1;
-            }
+        if let Some(loc) = index.get(id)
+            && let (Some(b), Some(c)) = (
+                live_bytes.get_mut(loc.pack as usize),
+                live_count.get_mut(loc.pack as usize),
+            )
+        {
+            *b += u64::from(loc.len);
+            *c += 1;
         }
     }
     let mut dead: Vec<usize> = Vec::new();
@@ -379,12 +399,19 @@ fn housekeeping(repo: &Repository, now: Time, ttl: i64, kept: &[&SnapshotRecord]
         }
     }
     for e in st.list("staging/")? {
-        let sid = e.name.strip_prefix("staging/").and_then(|r| r.get(..64)).and_then(Id::from_hex);
+        let sid = e
+            .name
+            .strip_prefix("staging/")
+            .and_then(|r| r.get(..64))
+            .and_then(Id::from_hex);
         if sid.is_none_or(|s| !live_sids.contains(&s)) {
             st.delete(&e.name)?;
         }
     }
-    let named: IdSet = kept.iter().flat_map(|r| r.snap.prev.iter().copied()).collect();
+    let named: IdSet = kept
+        .iter()
+        .flat_map(|r| r.snap.prev.iter().copied())
+        .collect();
     let (tombs, _) = repo.list_ids("tombstones")?;
     for (id, _) in tombs {
         if !named.contains(&id) {
@@ -430,34 +457,78 @@ mod tests {
     #[test]
     fn keep_last_and_daily() {
         let items: Vec<_> = (0..10).map(|i| rec(i * DAY / 2, i as u8)).collect(); // two per day
-        let p = Policy { keep_last: Some(2), ..Policy::default() };
-        let k = p.select(&items, Time { secs: 5 * DAY, nanos: 0 });
+        let p = Policy {
+            keep_last: Some(2),
+            ..Policy::default()
+        };
+        let k = p.select(
+            &items,
+            Time {
+                secs: 5 * DAY,
+                nanos: 0,
+            },
+        );
         assert_eq!(k.iter().filter(|x| **x).count(), 2);
         assert!(k[8] && k[9]);
-        let p = Policy { keep_daily: Some(3), ..Policy::default() };
-        let k = p.select(&items, Time { secs: 5 * DAY, nanos: 0 });
+        let p = Policy {
+            keep_daily: Some(3),
+            ..Policy::default()
+        };
+        let k = p.select(
+            &items,
+            Time {
+                secs: 5 * DAY,
+                nanos: 0,
+            },
+        );
         // newest of each of the last three days: items 9, 7, 5
-        assert_eq!(k.iter().enumerate().filter(|(_, x)| **x).map(|(i, _)| i).collect::<Vec<_>>(), [5, 7, 9]);
+        assert_eq!(
+            k.iter()
+                .enumerate()
+                .filter(|(_, x)| **x)
+                .map(|(i, _)| i)
+                .collect::<Vec<_>>(),
+            [5, 7, 9]
+        );
     }
 
     #[test]
     fn forget_only_and_forget_overrides() {
         let items: Vec<_> = (0..4).map(|i| rec(i * DAY, i as u8)).collect();
-        let p = Policy { forget: vec![Id([1; 32])], ..Policy::default() };
+        let p = Policy {
+            forget: vec![Id([1; 32])],
+            ..Policy::default()
+        };
         assert_eq!(p.select(&items, Time::default()), [true, false, true, true]);
-        let p = Policy { keep_last: Some(10), forget: vec![Id([3; 32])], ..Policy::default() };
+        let p = Policy {
+            keep_last: Some(10),
+            forget: vec![Id([3; 32])],
+            ..Policy::default()
+        };
         assert_eq!(p.select(&items, Time::default()), [true, true, true, false]);
     }
 
     #[test]
     fn within_and_weekly_and_monthly() {
         let items: Vec<_> = (0..60).map(|i| rec(i * DAY, (i % 250) as u8)).collect();
-        let now = Time { secs: 59 * DAY, nanos: 0 };
-        let p = Policy { keep_within_secs: Some(3 * DAY), ..Policy::default() };
+        let now = Time {
+            secs: 59 * DAY,
+            nanos: 0,
+        };
+        let p = Policy {
+            keep_within_secs: Some(3 * DAY),
+            ..Policy::default()
+        };
         assert_eq!(p.select(&items, now).iter().filter(|x| **x).count(), 4);
-        let p = Policy { keep_monthly: Some(2), ..Policy::default() };
+        let p = Policy {
+            keep_monthly: Some(2),
+            ..Policy::default()
+        };
         assert_eq!(p.select(&items, now).iter().filter(|x| **x).count(), 2);
-        let p = Policy { keep_weekly: Some(4), ..Policy::default() };
+        let p = Policy {
+            keep_weekly: Some(4),
+            ..Policy::default()
+        };
         assert_eq!(p.select(&items, now).iter().filter(|x| **x).count(), 4);
     }
 

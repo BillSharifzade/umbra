@@ -129,10 +129,10 @@ struct Failure {
 
 impl Failure {
     fn set(&self, e: Error) {
-        if let Ok(mut g) = self.err.lock() {
-            if g.is_none() {
-                *g = Some(e);
-            }
+        if let Ok(mut g) = self.err.lock()
+            && g.is_none()
+        {
+            *g = Some(e);
         }
         self.flag.store(true, Ordering::SeqCst);
     }
@@ -154,8 +154,14 @@ pub fn save(repo: &Repository, source: &Path, opts: &SaveOptions) -> Result<Save
     let started = Instant::now();
     let when = timefmt::now();
     let root = fs::canonicalize(source).ctx(|| format!("resolving {}", source.display()))?;
-    if !fs::metadata(&root).ctx(|| format!("reading {}", root.display()))?.is_dir() {
-        return Err(Error::Usage(format!("{} is not a directory", root.display())));
+    if !fs::metadata(&root)
+        .ctx(|| format!("reading {}", root.display()))?
+        .is_dir()
+    {
+        return Err(Error::Usage(format!(
+            "{} is not a directory",
+            root.display()
+        )));
     }
     let sealer_probe = Sealer::new(opts.compression)?;
     drop(sealer_probe);
@@ -181,14 +187,24 @@ pub fn save(repo: &Repository, source: &Path, opts: &SaveOptions) -> Result<Save
     // The claim exists before anything is staged, so `prune` can tell a live
     // save from a dead one.
     repo.write_claim(&sid, when, &[])?;
-    let outcome = run(repo, &index, &root, opts, &sid, when, parent.map(|p| (&p.snap, p.id)), &snaps.leaves());
-    let (snapshot_id, snapshot, mut more_warnings, files_unchanged, bytes_read, packs_written) = match outcome {
-        Ok(v) => v,
-        Err(e) => {
-            cleanup(repo, &sid);
-            return Err(e);
-        }
-    };
+    let outcome = run(
+        repo,
+        &index,
+        &root,
+        opts,
+        &sid,
+        when,
+        parent.map(|p| (&p.snap, p.id)),
+        &snaps.leaves(),
+    );
+    let (snapshot_id, snapshot, mut more_warnings, files_unchanged, bytes_read, packs_written) =
+        match outcome {
+            Ok(v) => v,
+            Err(e) => {
+                cleanup(repo, &sid);
+                return Err(e);
+            }
+        };
     warnings.append(&mut more_warnings);
     Ok(SaveReport {
         id: snapshot_id,
@@ -231,7 +247,9 @@ fn run(
     let gear = Gear::from_key(&keys.cdc);
     let chunker = Chunker::new(&gear, repo.config().chunk)?;
     let workers = if opts.threads == 0 {
-        std::thread::available_parallelism().map_or(2, usize::from).clamp(1, 4)
+        std::thread::available_parallelism()
+            .map_or(2, usize::from)
+            .clamp(1, 4)
     } else {
         opts.threads
     };
@@ -269,15 +287,15 @@ fn run(
         drop(sealed_tx);
         let failure_ref = &failure;
         let progress = opts.progress.as_deref();
-        let packer = s.spawn(move || pack_worker(repo, keys, sid, &sealed_rx, failure_ref, progress));
+        let packer =
+            s.spawn(move || pack_worker(repo, keys, sid, &sealed_rx, failure_ref, progress));
         let tree = walker.dir(root, b"", parent_root, 0);
         walker.tx = None; // closes the queue
         let out = packer.join();
         (tree, out)
     });
-    let packer_out = match packer_out {
-        Ok(o) => o,
-        Err(_) => return Err(Error::Conflict("packer thread panicked".into())),
+    let Ok(packer_out) = packer_out else {
+        return Err(Error::Conflict("packer thread panicked".into()));
     };
     if let Some(e) = failure.take() {
         return Err(e);
@@ -301,7 +319,9 @@ fn run(
     let id = repo.write_snapshot(&snapshot)?;
     // A failure here only leaves a harmless claim and an unreferenced
     // snapshot-free state; the snapshot itself is already durable.
-    let _ = repo.storage().delete(&Repository::meta_path("pending", sid));
+    let _ = repo
+        .storage()
+        .delete(&Repository::meta_path("pending", sid));
     Ok((
         id,
         snapshot,
@@ -340,7 +360,13 @@ fn hostname() -> Vec<u8> {
     h
 }
 
-fn seal_worker(keys: &Keys, level: i32, rx: &Mutex<Receiver<Job>>, tx: &SyncSender<Sealed>, failure: &Failure) {
+fn seal_worker(
+    keys: &Keys,
+    level: i32,
+    rx: &Mutex<Receiver<Job>>,
+    tx: &SyncSender<Sealed>,
+    failure: &Failure,
+) {
     let mut sealer = match Sealer::new(level) {
         Ok(s) => s,
         Err(e) => {
@@ -359,7 +385,14 @@ fn seal_worker(keys: &Keys, level: i32, rx: &Mutex<Receiver<Job>>, tx: &SyncSend
         }
         match sealer.seal(keys, job.kind, &job.id, &job.data) {
             Ok(bytes) => {
-                if tx.send(Sealed { kind: job.kind, id: job.id, bytes }).is_err() {
+                if tx
+                    .send(Sealed {
+                        kind: job.kind,
+                        id: job.id,
+                        bytes,
+                    })
+                    .is_err()
+                {
                     return;
                 }
             }
@@ -376,20 +409,26 @@ fn pack_worker(
     failure: &Failure,
     progress: Option<&Progress>,
 ) -> PackerOut {
-    let mut out = PackerOut { staged: Vec::new(), new_bytes: 0, new_blobs: 0 };
+    let mut out = PackerOut {
+        staged: Vec::new(),
+        new_bytes: 0,
+        new_blobs: 0,
+    };
     let mut builder = PackBuilder::new();
     let mut last_beat = Instant::now();
-    let flush = |builder: PackBuilder, out: &mut PackerOut, last_beat: &mut Instant| -> Result<()> {
-        let fin = builder.finish(keys)?;
-        repo.storage().put(&pack::staging_path(sid, &fin.name), &fin.bytes)?;
-        out.staged.push(fin.name);
-        if last_beat.elapsed() > Duration::from_secs(60) {
-            // Heartbeat: tells `prune` this save is alive.
-            repo.write_claim(sid, timefmt::now(), &[])?;
-            *last_beat = Instant::now();
-        }
-        Ok(())
-    };
+    let flush =
+        |builder: PackBuilder, out: &mut PackerOut, last_beat: &mut Instant| -> Result<()> {
+            let fin = builder.finish(keys)?;
+            repo.storage()
+                .put(&pack::staging_path(sid, &fin.name), &fin.bytes)?;
+            out.staged.push(fin.name);
+            if last_beat.elapsed() > Duration::from_secs(60) {
+                // Heartbeat: tells `prune` this save is alive.
+                repo.write_claim(sid, timefmt::now(), &[])?;
+                *last_beat = Instant::now();
+            }
+            Ok(())
+        };
     for s in rx {
         if failure.is_set() {
             continue;
@@ -397,7 +436,8 @@ fn pack_worker(
         out.new_bytes += s.bytes.len() as u64;
         out.new_blobs += 1;
         if let Some(p) = progress {
-            p.bytes_stored.fetch_add(s.bytes.len() as u64, Ordering::Relaxed);
+            p.bytes_stored
+                .fetch_add(s.bytes.len() as u64, Ordering::Relaxed);
         }
         let r = builder.push(s.kind, s.id, &s.bytes).and_then(|()| {
             if builder.len() >= TARGET_PACK_BYTES {
@@ -410,10 +450,11 @@ fn pack_worker(
             failure.set(e);
         }
     }
-    if !failure.is_set() && !builder.is_empty() {
-        if let Err(e) = flush(builder, &mut out, &mut last_beat) {
-            failure.set(e);
-        }
+    if !failure.is_set()
+        && !builder.is_empty()
+        && let Err(e) = flush(builder, &mut out, &mut last_beat)
+    {
+        failure.set(e);
     }
     out
 }
@@ -466,9 +507,15 @@ impl Walker<'_> {
         if !self.seen.insert(id) {
             return Ok(());
         }
-        let Some(tx) = &self.tx else { return Err(Error::Conflict("queue closed".into())) };
-        tx.send(Job { kind, id, data: data.to_vec() })
-            .map_err(|_| Error::Conflict("worker queue closed".into()))
+        let Some(tx) = &self.tx else {
+            return Err(Error::Conflict("queue closed".into()));
+        };
+        tx.send(Job {
+            kind,
+            id,
+            data: data.to_vec(),
+        })
+        .map_err(|_| Error::Conflict("worker queue closed".into()))
     }
 
     fn parent_tree(&mut self, id: Option<Id>) -> Option<Arc<Tree>> {
@@ -485,7 +532,8 @@ impl Walker<'_> {
     }
 
     fn excluded(&self, path: &Path, rel: &[u8], name: &[u8]) -> bool {
-        glob::excluded(&self.opts.excludes, rel, name) || self.opts.skip_paths.iter().any(|s| s == path)
+        glob::excluded(&self.opts.excludes, rel, name)
+            || self.opts.skip_paths.iter().any(|s| s == path)
     }
 
     fn dir(&mut self, path: &Path, rel: &[u8], parent: Option<Id>, depth: usize) -> Result<Id> {
@@ -525,9 +573,12 @@ impl Walker<'_> {
                     continue;
                 }
             };
-            let pentry = ptree
-                .as_ref()
-                .and_then(|t| t.entries.binary_search_by(|e| e.name.as_slice().cmp(&name)).ok().map(|i| &t.entries[i]));
+            let pentry = ptree.as_ref().and_then(|t| {
+                t.entries
+                    .binary_search_by(|e| e.name.as_slice().cmp(&name))
+                    .ok()
+                    .and_then(|i| t.entries.get(i))
+            });
             let ft = meta.file_type();
             let content = if ft.is_dir() {
                 if depth + 1 >= MAX_DEPTH {
@@ -555,7 +606,9 @@ impl Walker<'_> {
                 match fs::read_link(&child) {
                     Ok(t) if !t.as_os_str().is_empty() => {
                         self.stats.symlinks += 1;
-                        Content::Symlink { target: t.as_os_str().as_bytes().to_vec() }
+                        Content::Symlink {
+                            target: t.as_os_str().as_bytes().to_vec(),
+                        }
                     }
                     Ok(_) => {
                         self.stats.skipped += 1;
@@ -587,9 +640,16 @@ impl Walker<'_> {
                 continue;
             };
             let (mode, mtime) = match &content {
-                Content::File { .. } | Content::Dir { .. } | Content::Symlink { .. } => (meta.mode() & 0o7777, time_of(&meta)),
+                Content::File { .. } | Content::Dir { .. } | Content::Symlink { .. } => {
+                    (meta.mode() & 0o7777, time_of(&meta))
+                }
             };
-            entries.push(Entry { name, mode, mtime, content });
+            entries.push(Entry {
+                name,
+                mode,
+                mtime,
+                content,
+            });
         }
         let _ = self.root;
         let bytes = Tree { entries }.encode()?;
@@ -598,11 +658,23 @@ impl Walker<'_> {
         Ok(id)
     }
 
-    fn file(&mut self, path: &Path, meta: &fs::Metadata, pentry: Option<&Entry>) -> Result<Option<Content>> {
+    fn file(
+        &mut self,
+        path: &Path,
+        meta: &fs::Metadata,
+        pentry: Option<&Entry>,
+    ) -> Result<Option<Content>> {
         let mtime = time_of(meta);
         let mode = meta.mode() & 0o7777;
-        if let (Some(pt), Some(Entry { content: Content::File { size, chunks }, mode: pm, mtime: ptime, .. })) =
-            (self.parent_time, pentry)
+        if let (
+            Some(pt),
+            Some(Entry {
+                content: Content::File { size, chunks },
+                mode: pm,
+                mtime: ptime,
+                ..
+            }),
+        ) = (self.parent_time, pentry)
         {
             let settled = mtime.secs.saturating_add(2) <= pt;
             if settled
@@ -623,13 +695,20 @@ impl Walker<'_> {
                     p.files.fetch_add(1, Ordering::Relaxed);
                     p.bytes_read.fetch_add(*size, Ordering::Relaxed);
                 }
-                return Ok(Some(Content::File { size: *size, chunks: chunks.clone() }));
+                return Ok(Some(Content::File {
+                    size: *size,
+                    chunks: chunks.clone(),
+                }));
             }
         }
         // O_NOFOLLOW: a file swapped for a symlink after the stat is refused.
         // O_NONBLOCK: one swapped for a FIFO cannot hang the open.
         let flags = rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::NONBLOCK;
-        let file = match OpenOptions::new().read(true).custom_flags(flags.bits() as i32).open(path) {
+        let file = match OpenOptions::new()
+            .read(true)
+            .custom_flags(flags.bits() as i32)
+            .open(path)
+        {
             Ok(f) => f,
             Err(e) => {
                 self.stats.skipped += 1;
@@ -656,7 +735,10 @@ impl Walker<'_> {
         match self.read_chunks(&file, m1.len()) {
             Ok((chunks, total)) => {
                 let m2 = file.metadata().ok();
-                let changed = total != m1.len() || m2.as_ref().is_none_or(|m| m.len() != m1.len() || time_of(m) != time_of(&m1));
+                let changed = total != m1.len()
+                    || m2
+                        .as_ref()
+                        .is_none_or(|m| m.len() != m1.len() || time_of(m) != time_of(&m1));
                 if changed {
                     self.stats.changed += 1;
                     self.warn(path, "changed while being read; saved what was read");
@@ -666,7 +748,10 @@ impl Walker<'_> {
                 if let Some(p) = &self.opts.progress {
                     p.files.fetch_add(1, Ordering::Relaxed);
                 }
-                Ok(Some(Content::File { size: total, chunks }))
+                Ok(Some(Content::File {
+                    size: total,
+                    chunks,
+                }))
             }
             Err(ReadFail::Fatal(e)) => Err(e),
             Err(ReadFail::File(e)) => {
@@ -677,14 +762,20 @@ impl Walker<'_> {
         }
     }
 
-    fn read_chunks(&mut self, file: &File, limit: u64) -> std::result::Result<(Vec<ChunkRef>, u64), ReadFail> {
+    fn read_chunks(
+        &mut self,
+        file: &File,
+        limit: u64,
+    ) -> std::result::Result<(Vec<ChunkRef>, u64), ReadFail> {
         let mut reader = file.take(limit);
         self.chunker.reset();
         let mut chunks = Vec::new();
         let mut total = 0u64;
         loop {
             if self.failure.is_set() {
-                return Err(ReadFail::Fatal(Error::Conflict("aborted after an earlier failure".into())));
+                return Err(ReadFail::Fatal(Error::Conflict(
+                    "aborted after an earlier failure".into(),
+                )));
             }
             let chunk = match self.chunker.next_chunk(&mut reader) {
                 Ok(Some(c)) => c,
@@ -693,7 +784,10 @@ impl Walker<'_> {
             };
             let len = chunk.len();
             let id = blob_id(self.keys, Kind::Data, chunk);
-            chunks.push(ChunkRef { id, len: len as u32 });
+            chunks.push(ChunkRef {
+                id,
+                len: len as u32,
+            });
             total += len as u64;
             // Borrow juggling: the chunk lives in the chunker's buffer.
             if let Some(pack) = self.index.pack_of(&id) {
@@ -702,8 +796,17 @@ impl Walker<'_> {
                 let Some(tx) = &self.tx else {
                     return Err(ReadFail::Fatal(Error::Conflict("queue closed".into())));
                 };
-                if tx.send(Job { kind: Kind::Data, id, data: chunk.to_vec() }).is_err() {
-                    return Err(ReadFail::Fatal(Error::Conflict("worker queue closed".into())));
+                if tx
+                    .send(Job {
+                        kind: Kind::Data,
+                        id,
+                        data: chunk.to_vec(),
+                    })
+                    .is_err()
+                {
+                    return Err(ReadFail::Fatal(Error::Conflict(
+                        "worker queue closed".into(),
+                    )));
                 }
             }
             self.bytes_read += len as u64;

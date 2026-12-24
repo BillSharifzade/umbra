@@ -61,7 +61,7 @@ impl LocalStorage {
         Ok(())
     }
 
-    fn walk(&self, dir: &Path, rel: &str, depth: usize, out: &mut Vec<Entry>) -> Result<()> {
+    fn walk(dir: &Path, rel: &str, depth: usize, out: &mut Vec<Entry>) -> Result<()> {
         let rd = match fs::read_dir(dir) {
             Ok(rd) => rd,
             Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
@@ -79,7 +79,7 @@ impl LocalStorage {
             let Ok(meta) = item.metadata() else { continue };
             if meta.is_dir() {
                 if depth < MAX_LIST_DEPTH {
-                    self.walk(&item.path(), &format!("{name}/"), depth + 1, out)?;
+                    Self::walk(&item.path(), &format!("{name}/"), depth + 1, out)?;
                 }
             } else if meta.is_file() && check_name(&name).is_ok() {
                 out.push(Entry {
@@ -169,7 +169,7 @@ impl Storage for LocalStorage {
     fn list(&self, prefix: &str) -> Result<Vec<Entry>> {
         check_prefix(prefix)?;
         let mut out = Vec::new();
-        self.walk(&self.root.join(prefix), prefix, 0, &mut out)?;
+        Self::walk(&self.root.join(prefix), prefix, 0, &mut out)?;
         out.sort();
         Ok(out)
     }
@@ -229,7 +229,7 @@ mod tests {
         assert!(s.list("../").is_err());
         fs::create_dir_all(s.root().join("t")).unwrap();
         fs::write(s.root().join("t/.tmp-123"), b"junk").unwrap();
-        assert!(s.list("t/").unwrap().is_empty());
+        assert_eq!(s.list("t/").unwrap(), []);
     }
 
     #[test]

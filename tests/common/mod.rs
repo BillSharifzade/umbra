@@ -1,6 +1,12 @@
 //! Shared helpers for integration tests: build trees on disk, describe them,
 //! and compare them exactly.
-#![allow(dead_code, clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
+#![allow(
+    dead_code,
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic
+)]
 
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
@@ -20,8 +26,16 @@ use umbra::storage::{MemoryStorage, Storage};
 
 pub fn init_opts() -> InitOptions {
     InitOptions {
-        kdf: KdfParams { memory_kib: 64, iterations: 1, lanes: 1 },
-        chunk: ChunkParams { min: 256, avg: 1024, max: 4096 },
+        kdf: KdfParams {
+            memory_kib: 64,
+            iterations: 1,
+            lanes: 1,
+        },
+        chunk: ChunkParams {
+            min: 256,
+            avg: 1024,
+            max: 4096,
+        },
     }
 }
 
@@ -57,16 +71,32 @@ pub fn pseudo(len: usize, mut s: u64) -> Vec<u8> {
 pub enum Body {
     Empty,
     Bytes(Vec<u8>),
-    Random { len: usize, seed: u64 },
+    Random {
+        len: usize,
+        seed: u64,
+    },
     /// A hole with a few islands of data.
-    Sparse { len: u64, islands: Vec<(u64, Vec<u8>)> },
+    Sparse {
+        len: u64,
+        islands: Vec<(u64, Vec<u8>)>,
+    },
 }
 
 #[derive(Debug, Clone)]
 pub enum Node {
-    File { body: Body, mode: u32, mtime: (i64, u32) },
-    Dir { children: Vec<(Vec<u8>, Node)>, mode: u32, mtime: (i64, u32) },
-    Link { target: Vec<u8> },
+    File {
+        body: Body,
+        mode: u32,
+        mtime: (i64, u32),
+    },
+    Dir {
+        children: Vec<(Vec<u8>, Node)>,
+        mode: u32,
+        mtime: (i64, u32),
+    },
+    Link {
+        target: Vec<u8>,
+    },
 }
 
 pub fn write_node(path: &Path, node: &Node) {
@@ -88,12 +118,19 @@ pub fn write_node(path: &Path, node: &Node) {
             f.set_modified(to_system(*mtime)).unwrap();
             fs::set_permissions(path, fs::Permissions::from_mode(*mode)).unwrap();
         }
-        Node::Dir { children, mode, mtime } => {
+        Node::Dir {
+            children,
+            mode,
+            mtime,
+        } => {
             fs::create_dir(path).unwrap();
             for (name, child) in children {
                 write_node(&path.join(OsStr::from_bytes(name)), child);
             }
-            File::open(path).unwrap().set_modified(to_system(*mtime)).unwrap();
+            File::open(path)
+                .unwrap()
+                .set_modified(to_system(*mtime))
+                .unwrap();
             fs::set_permissions(path, fs::Permissions::from_mode(*mode)).unwrap();
         }
         Node::Link { target } => symlink(OsStr::from_bytes(target), path).unwrap(),
@@ -119,9 +156,20 @@ pub fn unlock(dir: &Path) {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Seen {
-    File { mode: u32, mtime: (i64, i64), size: u64, hash: [u8; 32] },
-    Dir { mode: u32, mtime: (i64, i64) },
-    Link { target: Vec<u8>, mtime: (i64, i64) },
+    File {
+        mode: u32,
+        mtime: (i64, i64),
+        size: u64,
+        hash: [u8; 32],
+    },
+    Dir {
+        mode: u32,
+        mtime: (i64, i64),
+    },
+    Link {
+        target: Vec<u8>,
+        mtime: (i64, i64),
+    },
 }
 
 /// Every entry below `root`, keyed by relative path. The root's own
@@ -133,10 +181,18 @@ pub fn describe(root: &Path) -> BTreeMap<Vec<u8>, Seen> {
 }
 
 fn walk(root: &Path, dir: &Path, out: &mut BTreeMap<Vec<u8>, Seen>) {
-    let mut kids: Vec<_> = fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).collect();
+    let mut kids: Vec<_> = fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .collect();
     kids.sort();
     for p in kids {
-        let rel = p.strip_prefix(root).unwrap().as_os_str().as_bytes().to_vec();
+        let rel = p
+            .strip_prefix(root)
+            .unwrap()
+            .as_os_str()
+            .as_bytes()
+            .to_vec();
         let m = fs::symlink_metadata(&p).unwrap();
         let mt = (m.mtime(), m.mtime_nsec());
         if m.file_type().is_symlink() {
@@ -157,7 +213,12 @@ fn walk(root: &Path, dir: &Path, out: &mut BTreeMap<Vec<u8>, Seen>) {
             fs::set_permissions(&p, fs::Permissions::from_mode(mode)).unwrap();
             out.insert(
                 rel,
-                Seen::File { mode, mtime: mt, size: bytes.len() as u64, hash: *blake3::hash(&bytes).as_bytes() },
+                Seen::File {
+                    mode,
+                    mtime: mt,
+                    size: bytes.len() as u64,
+                    hash: *blake3::hash(&bytes).as_bytes(),
+                },
             );
         }
     }
@@ -165,9 +226,20 @@ fn walk(root: &Path, dir: &Path, out: &mut BTreeMap<Vec<u8>, Seen>) {
 
 pub fn assert_same_tree(a: &Path, b: &Path) {
     let (da, db) = (describe(a), describe(b));
-    let only_a: Vec<_> = da.keys().filter(|k| !db.contains_key(*k)).map(|k| String::from_utf8_lossy(k).into_owned()).collect();
-    let only_b: Vec<_> = db.keys().filter(|k| !da.contains_key(*k)).map(|k| String::from_utf8_lossy(k).into_owned()).collect();
-    assert!(only_a.is_empty() && only_b.is_empty(), "only in source: {only_a:?}; only in restore: {only_b:?}");
+    let only_a: Vec<_> = da
+        .keys()
+        .filter(|k| !db.contains_key(*k))
+        .map(|k| String::from_utf8_lossy(k).into_owned())
+        .collect();
+    let only_b: Vec<_> = db
+        .keys()
+        .filter(|k| !da.contains_key(*k))
+        .map(|k| String::from_utf8_lossy(k).into_owned())
+        .collect();
+    assert!(
+        only_a.is_empty() && only_b.is_empty(),
+        "only in source: {only_a:?}; only in restore: {only_b:?}"
+    );
     for (k, v) in &da {
         assert_eq!(v, &db[k], "entry {:?} differs", String::from_utf8_lossy(k));
     }
@@ -178,7 +250,19 @@ pub fn assert_same_tree(a: &Path, b: &Path) {
 pub fn name_strategy() -> impl Strategy<Value = Vec<u8>> {
     prop_oneof![
         proptest::collection::vec(any::<u8>(), 1..24),
-        proptest::collection::vec(prop_oneof![Just(0x80u8), Just(0xffu8), Just(b' '), Just(b'\n'), Just(b'-'), Just(b'.'), Just(0xc3u8), b'a'..=b'z'], 1..16),
+        proptest::collection::vec(
+            prop_oneof![
+                Just(0x80u8),
+                Just(0xffu8),
+                Just(b' '),
+                Just(b'\n'),
+                Just(b'-'),
+                Just(b'.'),
+                Just(0xc3u8),
+                b'a'..=b'z'
+            ],
+            1..16
+        ),
         Just("naïve-文件.txt".as_bytes().to_vec()),
         Just(vec![b'x'; 255]),
         Just(b"...".to_vec()),
@@ -226,7 +310,11 @@ pub fn tree_strategy() -> impl Strategy<Value = Vec<(Vec<u8>, Node)>> {
         )
             .prop_map(|(mut children, mode, mtime)| {
                 dedupe(&mut children);
-                Node::Dir { children, mode, mtime }
+                Node::Dir {
+                    children,
+                    mode,
+                    mtime,
+                }
             })
     });
     proptest::collection::vec((name_strategy(), node), 0..8).prop_map(|mut c| {
@@ -247,7 +335,12 @@ pub fn write_root(dir: &Path, children: &[(Vec<u8>, Node)]) {
 }
 
 pub fn append(path: &Path, bytes: &[u8]) {
-    OpenOptions::new().append(true).open(path).unwrap().write_all(bytes).unwrap();
+    OpenOptions::new()
+        .append(true)
+        .open(path)
+        .unwrap()
+        .write_all(bytes)
+        .unwrap();
 }
 
 // ---- scenario helpers ------------------------------------------------------
@@ -291,14 +384,31 @@ impl Trees {
 }
 
 pub fn save_quiet(repo: &Repository, src: &Path) -> umbra::Result<Id> {
-    save(repo, src, &SaveOptions { threads: 2, ..SaveOptions::default() }).map(|r| r.id)
+    save(
+        repo,
+        src,
+        &SaveOptions {
+            threads: 2,
+            ..SaveOptions::default()
+        },
+    )
+    .map(|r| r.id)
 }
 
 /// Restore `rec` and require it to equal `expected` exactly.
 pub fn assert_restores(repo: &Repository, rec: &SnapshotRecord, expected: &Path) {
     let tmp = tempfile::tempdir().unwrap();
     let dst = tmp.path().join("out");
-    let r = restore(repo, &rec.snap.root, &dst, &RestoreOptions { threads: 2, ..RestoreOptions::default() }).unwrap();
+    let r = restore(
+        repo,
+        &rec.snap.root,
+        &dst,
+        &RestoreOptions {
+            threads: 2,
+            ..RestoreOptions::default()
+        },
+    )
+    .unwrap();
     assert!(r.errors.is_empty(), "restore errors: {:?}", r.errors);
     assert_same_tree(expected, &dst);
 }
@@ -314,21 +424,29 @@ pub fn assert_healthy(st: &MemoryStorage, expected: &[&Path]) {
     for rec in &set.items {
         let src = expected
             .iter()
-            .find(|p| std::fs::canonicalize(p).unwrap().as_os_str().as_bytes() == rec.snap.path.as_slice())
+            .find(|p| {
+                std::fs::canonicalize(p).unwrap().as_os_str().as_bytes() == rec.snap.path.as_slice()
+            })
             .expect("snapshot of an unknown tree");
         assert_restores(&repo, rec, src);
     }
 }
 
 pub fn far_future() -> Time {
-    Time { secs: 4_000_000_000, nanos: 0 }
+    Time {
+        secs: 4_000_000_000,
+        nanos: 0,
+    }
 }
 
 pub fn prune_all_but_newest(repo: &Repository) -> umbra::Result<umbra::prune::PruneReport> {
     prune(
         repo,
         &PruneOptions {
-            policy: Policy { keep_last: Some(1), ..Policy::default() },
+            policy: Policy {
+                keep_last: Some(1),
+                ..Policy::default()
+            },
             max_unused: 0.0,
             ..PruneOptions::default()
         },

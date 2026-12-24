@@ -15,7 +15,12 @@ pub enum Change {
     /// Present only in the older snapshot.
     Removed,
     /// Present in both and different.
-    Modified { content: bool, mode: bool, mtime: bool, kind: bool },
+    Modified {
+        content: bool,
+        mode: bool,
+        mtime: bool,
+        kind: bool,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -30,7 +35,11 @@ pub struct DiffEntry {
 }
 
 fn size_of(c: &Content) -> u64 {
-    if let Content::File { size, .. } = c { *size } else { 0 }
+    if let Content::File { size, .. } = c {
+        *size
+    } else {
+        0
+    }
 }
 
 fn same_time(a: Time, b: Time) -> bool {
@@ -43,8 +52,17 @@ struct Differ<'a> {
     out: Vec<DiffEntry>,
 }
 
-pub fn diff(repo: &Repository, index: &Index, old_root: &Id, new_root: &Id) -> Result<Vec<DiffEntry>> {
-    let mut d = Differ { repo, index, out: Vec::new() };
+pub fn diff(
+    repo: &Repository,
+    index: &Index,
+    old_root: &Id,
+    new_root: &Id,
+) -> Result<Vec<DiffEntry>> {
+    let mut d = Differ {
+        repo,
+        index,
+        out: Vec::new(),
+    };
     d.dirs(old_root, new_root, &mut Vec::new())?;
     Ok(d.out)
 }
@@ -103,7 +121,11 @@ impl Differ<'_> {
         let (size_old, size_new) = if added { (0, bytes) } else { (bytes, 0) };
         self.out.push(DiffEntry {
             path: Self::path(prefix, &e.name),
-            change: if added { Change::Added } else { Change::Removed },
+            change: if added {
+                Change::Added
+            } else {
+                Change::Removed
+            },
             is_dir: matches!(e.content, Content::Dir { .. }),
             files,
             size_old,
@@ -141,7 +163,12 @@ impl Differ<'_> {
             if meta_changed {
                 self.out.push(DiffEntry {
                     path: path.clone(),
-                    change: Change::Modified { content: false, mode: a.mode != b.mode, mtime: !same_time(a.mtime, b.mtime), kind: false },
+                    change: Change::Modified {
+                        content: false,
+                        mode: a.mode != b.mode,
+                        mtime: !same_time(a.mtime, b.mtime),
+                        kind: false,
+                    },
                     is_dir: true,
                     files: 0,
                     size_old: 0,
@@ -162,7 +189,12 @@ impl Differ<'_> {
         if content || mode || mtime || kind {
             self.out.push(DiffEntry {
                 path,
-                change: Change::Modified { content, mode, mtime, kind },
+                change: Change::Modified {
+                    content,
+                    mode,
+                    mtime,
+                    kind,
+                },
                 is_dir: false,
                 files: 1,
                 size_old: size_of(&a.content),

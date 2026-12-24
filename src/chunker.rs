@@ -1,4 +1,4 @@
-//! Content-defined chunking in the FastCDC style, with a secret gear table.
+//! Content-defined chunking in the `FastCDC` style, with a secret gear table.
 //!
 //! A rolling "gear" hash is evaluated byte by byte and a chunk ends where the
 //! hash has enough trailing zero bits. Two masks give normalised chunk sizes:
@@ -67,10 +67,8 @@ impl Gear {
             .finalize_xof()
             .fill(&mut raw[..]);
         let mut t = [0u64; 256];
-        for (slot, chunk) in t.iter_mut().zip(raw.chunks_exact(8)) {
-            let mut b = [0u8; 8];
-            b.copy_from_slice(chunk);
-            *slot = u64::from_le_bytes(b);
+        for (slot, chunk) in t.iter_mut().zip(raw.as_chunks::<8>().0) {
+            *slot = u64::from_le_bytes(*chunk);
         }
         Self(t)
     }
@@ -159,6 +157,8 @@ impl<'g> Chunker<'g> {
         Ok(self.buf.get(start..start + cut))
     }
 
+    // The gear table has 256 entries and is indexed by a byte.
+    #[allow(clippy::indexing_slicing)]
     fn cut(&self, data: &[u8]) -> usize {
         let n = data.len();
         let min = self.p.min as usize;

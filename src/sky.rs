@@ -132,7 +132,9 @@ impl Sky {
             }
         }
         if unreadable > 0 {
-            notes.push(format!("{unreadable} directories could not be read and are not drawn"));
+            notes.push(format!(
+                "{unreadable} directories could not be read and are not drawn"
+            ));
         }
 
         let mut by_mask: IdMapU64 = std::collections::HashMap::new();
@@ -152,7 +154,10 @@ impl Sky {
             .collect();
         if groups.len() > MAX_GROUPS {
             groups.sort_by_key(|g| std::cmp::Reverse(g.bytes));
-            notes.push(format!("{} smallest groups of chunks are not drawn", groups.len() - MAX_GROUPS));
+            notes.push(format!(
+                "{} smallest groups of chunks are not drawn",
+                groups.len() - MAX_GROUPS
+            ));
             groups.truncate(MAX_GROUPS);
         }
         groups.sort_by_key(|g| (g.intro, std::cmp::Reverse(g.mask)));
@@ -185,7 +190,14 @@ impl Sky {
         }
         let repo_hex = crate::id::hex(&repo.config().repo_id);
         let stored_bytes = index.packs.iter().map(|p| p.size).sum();
-        Ok(Self { rings, groups, hidden, repo: repo_hex, stored_bytes, notes })
+        Ok(Self {
+            rings,
+            groups,
+            hidden,
+            repo: repo_hex,
+            stored_bytes,
+            notes,
+        })
     }
 
     fn geo(&self) -> Geo {
@@ -204,7 +216,9 @@ impl Sky {
 
     fn group_at(&self, theta: f64) -> Option<&Group> {
         let i = self.groups.partition_point(|g| g.start <= theta);
-        self.groups.get(i.checked_sub(1)?).filter(|g| theta < g.start + g.span)
+        self.groups
+            .get(i.checked_sub(1)?)
+            .filter(|g| theta < g.start + g.span)
     }
 
     fn persistence(&self, g: &Group) -> f32 {
@@ -231,7 +245,11 @@ impl Sky {
                 if r - inner <= geo.thick {
                     return match self.group_at(theta) {
                         Some(g) if g.mask >> k & 1 == 1 => {
-                            if g.intro == k { Class::Added(k) } else { Class::Shared(k) }
+                            if g.intro == k {
+                                Class::Added(k)
+                            } else {
+                                Class::Shared(k)
+                            }
                         }
                         _ => Class::Track(k),
                     };
@@ -239,12 +257,12 @@ impl Sky {
                 return Class::Void;
             }
         }
-        if r >= geo.corona_in {
-            if let Some(g) = self.group_at(theta) {
-                let p = self.persistence(g);
-                if r <= geo.corona_in + 0.02 + geo.corona_len * f64::from(p) {
-                    return Class::Ray(p);
-                }
+        if r >= geo.corona_in
+            && let Some(g) = self.group_at(theta)
+        {
+            let p = self.persistence(g);
+            if r <= geo.corona_in + 0.02 + geo.corona_len * f64::from(p) {
+                return Class::Ray(p);
             }
         }
         Class::Void
@@ -255,9 +273,8 @@ impl Sky {
         match c {
             Class::Void => VOID,
             Class::Moon => (0, 0, 0),
-            Class::Limb => ACCENT,
+            Class::Limb | Class::Added(_) => ACCENT,
             Class::Track(_) => TRACK,
-            Class::Added(_) => ACCENT,
             Class::Shared(i) => {
                 let g = 120.0 + 80.0 * (i as f32 / n);
                 (g as u8, g as u8, (g + 6.0) as u8)
@@ -275,14 +292,21 @@ impl Sky {
         let h = w; // pixels; two per text row
         let mut out = String::new();
         let px = |ix: usize, iy: usize| -> Class {
-            self.classify((ix as f64 + 0.5) / w as f64 * 2.0 - 1.0, (iy as f64 + 0.5) / h as f64 * 2.0 - 1.0)
+            self.classify(
+                (ix as f64 + 0.5) / w as f64 * 2.0 - 1.0,
+                (iy as f64 + 0.5) / h as f64 * 2.0 - 1.0,
+            )
         };
         for row in 0..h / 2 {
             for col in 0..w {
                 if color {
                     let top = self.supersample(col, row * 2, w, h);
                     let bot = self.supersample(col, row * 2 + 1, w, h);
-                    let _ = write!(out, "\x1b[38;2;{};{};{}m\x1b[48;2;{};{};{}m\u{2580}", top.0, top.1, top.2, bot.0, bot.1, bot.2);
+                    let _ = write!(
+                        out,
+                        "\x1b[38;2;{};{};{}m\x1b[48;2;{};{};{}m\u{2580}",
+                        top.0, top.1, top.2, bot.0, bot.1, bot.2
+                    );
                 } else {
                     out.push(match px(col, row * 2 + 1) {
                         Class::Added(_) => '#',
@@ -328,9 +352,12 @@ impl Sky {
             ("", "", "")
         };
         let mut out = String::new();
-        let _ = writeln!(out, "  {dim}ring  snapshot  saved (UTC)          files      size     added   shared{off}");
+        let _ = writeln!(
+            out,
+            "  {dim}ring  snapshot  saved (UTC)          files      size     added   shared{off}"
+        );
         for (i, r) in self.rings.iter().enumerate() {
-            let pct = if r.bytes == 0 { 0 } else { r.shared * 100 / r.bytes };
+            let pct = (r.shared * 100).checked_div(r.bytes).unwrap_or(0);
             let _ = writeln!(
                 out,
                 "  {acc}{:>4}{off}  {}  {}  {:>7}  {:>8}  {acc}{:>8}{off}  {:>5}%",
@@ -344,7 +371,11 @@ impl Sky {
             );
         }
         if self.hidden > 0 {
-            let _ = writeln!(out, "  {dim}({} older snapshots are not drawn){off}", self.hidden);
+            let _ = writeln!(
+                out,
+                "  {dim}({} older snapshots are not drawn){off}",
+                self.hidden
+            );
         }
         for n in &self.notes {
             let _ = writeln!(out, "  {dim}{n}{off}");
@@ -362,17 +393,17 @@ impl Sky {
         let geo = self.geo();
         let acc = format!("#{:02x}{:02x}{:02x}", ACCENT.0, ACCENT.1, ACCENT.2);
         let mut s = String::with_capacity(64 * 1024);
-        let _ = write!(
+        let _ = writeln!(
             s,
-            "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {W} {H}\" width=\"{W}\" height=\"{H}\" role=\"img\" aria-label=\"umbra sky: {} snapshots\">\n",
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {W} {H}\" width=\"{W}\" height=\"{H}\" role=\"img\" aria-label=\"umbra sky: {} snapshots\">",
             self.rings.len()
         );
-        let _ = write!(
+        let _ = writeln!(
             s,
             "<style>text{{font-family:'JetBrains Mono',ui-monospace,'SF Mono',Menlo,Consolas,monospace;fill:#b9b9bf}}\
-.h{{font-size:13px;letter-spacing:.32em;fill:{acc}}}.t{{font-size:12px}}.d{{fill:#6d6d75}}.a{{fill:{acc}}}.big{{font-size:34px;letter-spacing:.3em;fill:#e9e9ee}}.n{{font-size:10px;fill:#55555c}}</style>\n"
+.h{{font-size:13px;letter-spacing:.32em;fill:{acc}}}.t{{font-size:12px}}.d{{fill:#6d6d75}}.a{{fill:{acc}}}.big{{font-size:34px;letter-spacing:.3em;fill:#e9e9ee}}.n{{font-size:10px;fill:#55555c}}</style>"
         );
-        let _ = write!(s, "<rect width=\"{W}\" height=\"{H}\" fill=\"#08080b\"/>\n");
+        let _ = writeln!(s, "<rect width=\"{W}\" height=\"{H}\" fill=\"#08080b\"/>");
 
         // Corona: rays, grouped by strength so the file stays small.
         let mut buckets: [String; 4] = Default::default();
@@ -383,13 +414,23 @@ impl Sky {
             let (r1, r2) = ((geo.corona_in) * R, (geo.corona_in + len) * R);
             let b = ((p * 3.99) as usize).min(3);
             if let Some(d) = buckets.get_mut(b) {
-                let _ = write!(d, "M{:.1} {:.1}L{:.1} {:.1}", CX + r1 * a.sin(), CY - r1 * a.cos(), CX + r2 * a.sin(), CY - r2 * a.cos());
+                let _ = write!(
+                    d,
+                    "M{:.1} {:.1}L{:.1} {:.1}",
+                    CX + r1 * a.sin(),
+                    CY - r1 * a.cos(),
+                    CX + r2 * a.sin(),
+                    CY - r2 * a.cos()
+                );
             }
         }
         for (b, d) in buckets.iter().enumerate() {
             if !d.is_empty() {
                 let op = 0.18 + 0.2 * b as f64;
-                let _ = writeln!(s, "<path d=\"{d}\" stroke=\"#d8d8e0\" stroke-opacity=\"{op:.2}\" stroke-width=\"1.1\" fill=\"none\"/>");
+                let _ = writeln!(
+                    s,
+                    "<path d=\"{d}\" stroke=\"#d8d8e0\" stroke-opacity=\"{op:.2}\" stroke-width=\"1.1\" fill=\"none\"/>"
+                );
             }
         }
 
@@ -399,14 +440,26 @@ impl Sky {
             let ro = ri + geo.thick * R;
             let mut track = String::new();
             sector(&mut track, CX, CY, ri, ro, 0.0, TAU);
-            let _ = writeln!(s, "<path d=\"{track}\" fill=\"#1a1a1f\" fill-rule=\"evenodd\"/>");
+            let _ = writeln!(
+                s,
+                "<path d=\"{track}\" fill=\"#1a1a1f\" fill-rule=\"evenodd\"/>"
+            );
             let (mut shared, mut added) = (String::new(), String::new());
             let mut run: Option<(bool, f64, f64)> = None;
-            let flush = |run: &mut Option<(bool, f64, f64)>, shared: &mut String, added: &mut String| {
-                if let Some((is_added, a0, a1)) = run.take() {
-                    sector(if is_added { added } else { shared }, CX, CY, ri, ro, a0, a1);
-                }
-            };
+            let flush =
+                |run: &mut Option<(bool, f64, f64)>, shared: &mut String, added: &mut String| {
+                    if let Some((is_added, a0, a1)) = run.take() {
+                        sector(
+                            if is_added { added } else { shared },
+                            CX,
+                            CY,
+                            ri,
+                            ro,
+                            a0,
+                            a1,
+                        );
+                    }
+                };
             for g in &self.groups {
                 if g.mask >> i & 1 == 0 {
                     flush(&mut run, &mut shared, &mut added);
@@ -414,7 +467,9 @@ impl Sky {
                 }
                 let is_added = g.intro == i;
                 match &mut run {
-                    Some((k, _, end)) if *k == is_added && (g.start - *end).abs() < 1e-9 => *end = g.start + g.span,
+                    Some((k, _, end)) if *k == is_added && (g.start - *end).abs() < 1e-9 => {
+                        *end = g.start + g.span
+                    }
                     _ => {
                         flush(&mut run, &mut shared, &mut added);
                         run = Some((is_added, g.start, g.start + g.span));
@@ -425,7 +480,11 @@ impl Sky {
             let n = self.rings.len().max(2) as f64 - 1.0;
             let grey = (120.0 + 80.0 * (i as f64 / n)) as u8;
             if !shared.is_empty() {
-                let _ = writeln!(s, "<path d=\"{shared}\" fill=\"#{grey:02x}{grey:02x}{:02x}\"/>", grey.saturating_add(6));
+                let _ = writeln!(
+                    s,
+                    "<path d=\"{shared}\" fill=\"#{grey:02x}{grey:02x}{:02x}\"/>",
+                    grey.saturating_add(6)
+                );
             }
             if !added.is_empty() {
                 let _ = writeln!(s, "<path d=\"{added}\" fill=\"{acc}\"/>");
@@ -460,41 +519,108 @@ impl Sky {
         let every = if geo.step * R >= 11.0 { 1 } else { 4 };
         for i in (0..self.rings.len()).step_by(every) {
             let y = CY - (geo.r0 + i as f64 * geo.step + geo.thick / 2.0) * R;
-            let _ = writeln!(s, "<text class=\"n\" x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"end\">{}</text>", CX - 4.0, y + 3.0, i + 1 + self.hidden);
+            let _ = writeln!(
+                s,
+                "<text class=\"n\" x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"end\">{}</text>",
+                CX - 4.0,
+                y + 3.0,
+                i + 1 + self.hidden
+            );
         }
 
         // Right-hand column.
         let x0 = 960.0;
         let _ = writeln!(s, "<text class=\"h\" x=\"{x0}\" y=\"70\">SKY</text>");
         let span = match (self.rings.first(), self.rings.last()) {
-            (Some(a), Some(b)) => format!("{} to {}", timefmt::format_date(a.time), timefmt::format_date(b.time)),
+            (Some(a), Some(b)) => format!(
+                "{} to {}",
+                timefmt::format_date(a.time),
+                timefmt::format_date(b.time)
+            ),
             _ => "empty repository".to_string(),
         };
-        let _ = writeln!(s, "<text class=\"t d\" x=\"{x0}\" y=\"94\">repository {}</text>", esc(&self.repo[..12.min(self.repo.len())]));
-        let _ = writeln!(s, "<text class=\"t d\" x=\"{x0}\" y=\"112\">{}</text>", esc(&span));
-        let _ = writeln!(s, "<line x1=\"{x0}\" y1=\"136\" x2=\"{}\" y2=\"136\" stroke=\"#2a2a30\"/>", W - 60.0);
+        let _ = writeln!(
+            s,
+            "<text class=\"t d\" x=\"{x0}\" y=\"94\">repository {}</text>",
+            esc(&self.repo[..12.min(self.repo.len())])
+        );
+        let _ = writeln!(
+            s,
+            "<text class=\"t d\" x=\"{x0}\" y=\"112\">{}</text>",
+            esc(&span)
+        );
+        let _ = writeln!(
+            s,
+            "<line x1=\"{x0}\" y1=\"136\" x2=\"{}\" y2=\"136\" stroke=\"#2a2a30\"/>",
+            W - 60.0
+        );
         let cols = [x0, x0 + 44.0, x0 + 140.0, x0 + 300.0, x0 + 400.0];
-        for (c, label) in cols.iter().zip(["ring", "snapshot", "saved (UTC)", "added", "shared"]) {
+        for (c, label) in cols
+            .iter()
+            .zip(["ring", "snapshot", "saved (UTC)", "added", "shared"])
+        {
             let _ = writeln!(s, "<text class=\"t d\" x=\"{c}\" y=\"156\">{label}</text>");
         }
-        let row = 15.0f64.min(560.0 / self.rings.len().max(1) as f64).max(11.0);
+        let row = 15.0f64
+            .min(560.0 / self.rings.len().max(1) as f64)
+            .max(11.0);
         for (i, r) in self.rings.iter().enumerate().rev() {
             let y = 180.0 + (self.rings.len() - 1 - i) as f64 * row;
-            let pct = if r.bytes == 0 { 0 } else { r.shared * 100 / r.bytes };
+            let pct = (r.shared * 100).checked_div(r.bytes).unwrap_or(0);
             let _ = writeln!(
                 s,
                 "<text class=\"t a\" x=\"{}\" y=\"{y:.1}\">{:02}</text><text class=\"t\" x=\"{}\" y=\"{y:.1}\">{}</text><text class=\"t\" x=\"{}\" y=\"{y:.1}\">{}</text><text class=\"t a\" x=\"{}\" y=\"{y:.1}\">{}</text><text class=\"t\" x=\"{}\" y=\"{y:.1}\">{pct}%</text>",
-                cols[0], i + 1 + self.hidden, cols[1], r.id.short(8), cols[2], esc(&timefmt::format(r.time)), cols[3], esc(&format::bytes(r.added)), cols[4]
+                cols[0],
+                i + 1 + self.hidden,
+                cols[1],
+                r.id.short(8),
+                cols[2],
+                esc(&timefmt::format(r.time)),
+                cols[3],
+                esc(&format::bytes(r.added)),
+                cols[4]
             );
         }
         // Legend.
         let ly = H - 150.0;
-        let _ = writeln!(s, "<line x1=\"{x0}\" y1=\"{}\" x2=\"{}\" y2=\"{}\" stroke=\"#2a2a30\"/>", ly - 24.0, W - 60.0, ly - 24.0);
-        let _ = writeln!(s, "<rect x=\"{x0}\" y=\"{}\" width=\"22\" height=\"8\" fill=\"{acc}\"/><text class=\"t\" x=\"{}\" y=\"{}\">first stored by this snapshot</text>", ly - 8.0, x0 + 34.0, ly);
-        let _ = writeln!(s, "<rect x=\"{x0}\" y=\"{}\" width=\"22\" height=\"8\" fill=\"#a8a8b0\"/><text class=\"t\" x=\"{}\" y=\"{}\">shared with an earlier snapshot</text>", ly + 14.0, x0 + 34.0, ly + 22.0);
-        let _ = writeln!(s, "<rect x=\"{x0}\" y=\"{}\" width=\"22\" height=\"8\" fill=\"#1a1a1f\"/><text class=\"t\" x=\"{}\" y=\"{}\">not in this snapshot</text>", ly + 36.0, x0 + 34.0, ly + 44.0);
-        let _ = writeln!(s, "<text class=\"t d\" x=\"{x0}\" y=\"{}\">Rings run from the oldest snapshot (inside) to the newest.</text>", ly + 72.0);
-        let _ = writeln!(s, "<text class=\"t d\" x=\"{x0}\" y=\"{}\">Angle is bytes. Rays: how many snapshots keep that data.</text>", ly + 90.0);
+        let _ = writeln!(
+            s,
+            "<line x1=\"{x0}\" y1=\"{}\" x2=\"{}\" y2=\"{}\" stroke=\"#2a2a30\"/>",
+            ly - 24.0,
+            W - 60.0,
+            ly - 24.0
+        );
+        let _ = writeln!(
+            s,
+            "<rect x=\"{x0}\" y=\"{}\" width=\"22\" height=\"8\" fill=\"{acc}\"/><text class=\"t\" x=\"{}\" y=\"{}\">first stored by this snapshot</text>",
+            ly - 8.0,
+            x0 + 34.0,
+            ly
+        );
+        let _ = writeln!(
+            s,
+            "<rect x=\"{x0}\" y=\"{}\" width=\"22\" height=\"8\" fill=\"#a8a8b0\"/><text class=\"t\" x=\"{}\" y=\"{}\">shared with an earlier snapshot</text>",
+            ly + 14.0,
+            x0 + 34.0,
+            ly + 22.0
+        );
+        let _ = writeln!(
+            s,
+            "<rect x=\"{x0}\" y=\"{}\" width=\"22\" height=\"8\" fill=\"#1a1a1f\"/><text class=\"t\" x=\"{}\" y=\"{}\">not in this snapshot</text>",
+            ly + 36.0,
+            x0 + 34.0,
+            ly + 44.0
+        );
+        let _ = writeln!(
+            s,
+            "<text class=\"t d\" x=\"{x0}\" y=\"{}\">Rings run from the oldest snapshot (inside) to the newest.</text>",
+            ly + 72.0
+        );
+        let _ = writeln!(
+            s,
+            "<text class=\"t d\" x=\"{x0}\" y=\"{}\">Angle is bytes. Rays: how many snapshots keep that data.</text>",
+            ly + 90.0
+        );
         s.push_str("</svg>\n");
         s
     }
@@ -523,7 +649,10 @@ fn layout(groups: &mut [Group]) {
     if total == 0 {
         return;
     }
-    let mut spans: Vec<f64> = groups.iter().map(|g| (g.bytes as f64 / total as f64 * TAU).max(MIN_SPAN)).collect();
+    let mut spans: Vec<f64> = groups
+        .iter()
+        .map(|g| (g.bytes as f64 / total as f64 * TAU).max(MIN_SPAN))
+        .collect();
     let sum: f64 = spans.iter().sum();
     for s in &mut spans {
         *s *= TAU / sum;
@@ -549,7 +678,10 @@ fn sector(d: &mut String, cx: f64, cy: f64, ri: f64, ro: f64, a0: f64, a1: f64) 
         let (x1, y1) = p(ro, e);
         let (x2, y2) = p(ri, e);
         let (x3, y3) = p(ri, s);
-        let _ = write!(d, "M{x0:.1} {y0:.1}A{ro:.1} {ro:.1} 0 0 1 {x1:.1} {y1:.1}L{x2:.1} {y2:.1}A{ri:.1} {ri:.1} 0 0 0 {x3:.1} {y3:.1}Z");
+        let _ = write!(
+            d,
+            "M{x0:.1} {y0:.1}A{ro:.1} {ro:.1} 0 0 1 {x1:.1} {y1:.1}L{x2:.1} {y2:.1}A{ri:.1} {ri:.1} 0 0 0 {x3:.1} {y3:.1}Z"
+        );
     }
 }
 
@@ -566,8 +698,15 @@ mod tests {
         let src = tmp.path().join("s");
         fs::create_dir(&src).unwrap();
         let blob = |seed: u8, n: usize| -> Vec<u8> {
-            let mut s = u64::from(seed) * 0x9E37_79B9_7F4A_7C15 | 1;
-            (0..n).map(|_| { s ^= s << 13; s ^= s >> 7; s ^= s << 17; (s >> 11) as u8 }).collect()
+            let mut s = (u64::from(seed) * 0x9E37_79B9_7F4A_7C15) | 1;
+            (0..n)
+                .map(|_| {
+                    s ^= s << 13;
+                    s ^= s >> 7;
+                    s ^= s << 17;
+                    (s >> 11) as u8
+                })
+                .collect()
         };
         fs::write(src.join("a"), blob(1, 40_000)).unwrap();
         save(&repo, &src, &SaveOptions::default()).unwrap();

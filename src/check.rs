@@ -5,8 +5,8 @@
 //! names exists. With `read_data` it also reads every pack in full, checks
 //! its name, and decrypts and re-hashes every blob.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::blob;
 use crate::error::Error;
@@ -46,7 +46,10 @@ impl CheckReport {
     }
 
     fn problem(&mut self, object: impl Into<String>, what: impl std::fmt::Display) {
-        self.problems.push(Problem { object: object.into(), what: what.to_string() });
+        self.problems.push(Problem {
+            object: object.into(),
+            what: what.to_string(),
+        });
     }
 }
 
@@ -67,10 +70,16 @@ pub fn check(repo: &Repository, opts: CheckOptions) -> crate::Result<CheckReport
             if !have.contains(p) && !snaps.tombstones.contains(p) {
                 rep.problem(
                     format!("snapshots/{}", p.hex()),
-                    format!("snapshot is missing; snapshot {} was made after it", r.id.short(8)),
+                    format!(
+                        "snapshot is missing; snapshot {} was made after it",
+                        r.id.short(8)
+                    ),
                 );
             } else if !have.contains(p) && !repo.tombstone_valid(p) {
-                rep.problem(format!("tombstones/{}", p.hex()), "tombstone does not authenticate");
+                rep.problem(
+                    format!("tombstones/{}", p.hex()),
+                    "tombstone does not authenticate",
+                );
             }
         }
     }
@@ -104,7 +113,9 @@ pub fn check(repo: &Repository, opts: CheckOptions) -> crate::Result<CheckReport
         let mut missing = 0usize;
         let mut bad_trees = 0usize;
         let mut found: Vec<(Id, Node)> = Vec::new();
-        cache.walk(&r.snap.root, &mut visited, &mut |id, node| found.push((*id, node.clone())));
+        cache.walk(&r.snap.root, &mut visited, &mut |id, node| {
+            found.push((*id, node.clone()))
+        });
         for (id, node) in &found {
             match node {
                 Node::Bad(why) => {
@@ -124,7 +135,11 @@ pub fn check(repo: &Repository, opts: CheckOptions) -> crate::Result<CheckReport
                         if gone {
                             missing += 1;
                             if reported_chunks.insert(c.id) {
-                                let why = if bad_blobs.contains(&c.id) { "damaged" } else { "missing" };
+                                let why = if bad_blobs.contains(&c.id) {
+                                    "damaged"
+                                } else {
+                                    "missing"
+                                };
                                 rep.problem(format!("chunk {}", c.id.short(12)), why);
                             }
                         }
@@ -144,14 +159,26 @@ pub fn check(repo: &Repository, opts: CheckOptions) -> crate::Result<CheckReport
         .packs
         .iter()
         .filter(|p| !p.trashed)
-        .filter(|p| p.entries.iter().all(|e| !all_chunks.contains(&e.id) && !all_trees.contains(&e.id)))
+        .filter(|p| {
+            p.entries
+                .iter()
+                .all(|e| !all_chunks.contains(&e.id) && !all_trees.contains(&e.id))
+        })
         .count();
     if unreferenced > 0 {
-        rep.notes.push(format!("{unreferenced} packs hold nothing any snapshot needs; prune removes them"));
+        rep.notes.push(format!(
+            "{unreferenced} packs hold nothing any snapshot needs; prune removes them"
+        ));
     }
     for (dir, what) in [
-        ("pending", "claims of saves that are running or were interrupted"),
-        ("staging", "staged packs of saves that are running or were interrupted"),
+        (
+            "pending",
+            "claims of saves that are running or were interrupted",
+        ),
+        (
+            "staging",
+            "staged packs of saves that are running or were interrupted",
+        ),
         ("locks", "prune locks"),
     ] {
         let n = storage.list(&format!("{dir}/"))?.len();
@@ -162,7 +189,12 @@ pub fn check(repo: &Repository, opts: CheckOptions) -> crate::Result<CheckReport
     Ok(rep)
 }
 
-fn verify_all_packs(repo: &Repository, index: &crate::repo::Index, rep: &mut CheckReport, bad: &mut IdSet) {
+fn verify_all_packs(
+    repo: &Repository,
+    index: &crate::repo::Index,
+    rep: &mut CheckReport,
+    bad: &mut IdSet,
+) {
     let next = AtomicUsize::new(0);
     let results: Mutex<Vec<(String, String, u64, Vec<Id>)>> = Mutex::new(Vec::new());
     let workers = index.packs.len().clamp(1, 4);
@@ -186,11 +218,21 @@ fn verify_all_packs(repo: &Repository, index: &crate::repo::Index, rep: &mut Che
                                 Ok(entries) => {
                                     for e in entries {
                                         let sealed = data
-                                            .get(e.offset as usize..e.offset as usize + e.len as usize)
+                                            .get(
+                                                e.offset as usize
+                                                    ..e.offset as usize + e.len as usize,
+                                            )
                                             .unwrap_or_default();
                                         let limit = repo.blob_limit(e.kind);
-                                        if let Err(err) = blob::open_blob(repo.keys(), e.kind, &e.id, sealed, limit) {
-                                            problems.push(format!("blob {}: {err}", e.id.short(12)));
+                                        if let Err(err) = blob::open_blob(
+                                            repo.keys(),
+                                            e.kind,
+                                            &e.id,
+                                            sealed,
+                                            limit,
+                                        ) {
+                                            problems
+                                                .push(format!("blob {}: {err}", e.id.short(12)));
                                             bad_ids.push(e.id);
                                         }
                                     }
