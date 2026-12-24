@@ -249,3 +249,88 @@ pub fn write_root(dir: &Path, children: &[(Vec<u8>, Node)]) {
 pub fn append(path: &Path, bytes: &[u8]) {
     OpenOptions::new().append(true).open(path).unwrap().write_all(bytes).unwrap();
 }
+
+// ---- scenario helpers ------------------------------------------------------
+
+use umbra::check::{CheckOptions, check};
+use umbra::id::Id;
+use umbra::model::Time;
+use umbra::prune::{Policy, PruneOptions, prune};
+use umbra::repo::SnapshotRecord;
+use umbra::restore::{RestoreOptions, restore};
+use umbra::save::{SaveOptions, save};
+
+/// Three small source trees that share some files and differ in others.
+pub struct Trees {
+    pub dir: tempfile::TempDir,
+}
+
+impl Trees {
+    pub fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let w = |t: &str, name: &str, len: usize, seed: u64| {
+            let p = dir.path().join(t).join(name);
+            fs::create_dir_all(p.parent().unwrap()).unwrap();
+            fs::write(&p, pseudo(len, seed)).unwrap();
+        };
+        w("t1", "a", 30_000, 1);
+        w("t1", "b", 20_000, 2);
+        w("t1", "sub/c", 10_000, 3);
+        w("t2", "a", 30_000, 1);
+        w("t2", "b", 20_000, 12);
+        w("t2", "d", 15_000, 4);
+        w("t3", "a", 30_000, 1);
+        w("t3", "d", 15_000, 4);
+        w("t3", "e", 25_000, 5);
+        Self { dir }
+    }
+
+    pub fn path(&self, t: &str) -> std::path::PathBuf {
+        self.dir.path().join(t)
+    }
+}
+
+pub fn save_quiet(repo: &Repository, src: &Path) -> umbra::Result<Id> {
+    save(repo, src, &SaveOptions { threads: 2, ..SaveOptions::default() }).map(|r| r.id)
+}
+
+/// Restore `rec` and require it to equal `expected` exactly.
+pub fn assert_restores(repo: &Repository, rec: &SnapshotRecord, expected: &Path) {
+    let tmp = tempfile::tempdir().unwrap();
+    let dst = tmp.path().join("out");
+    let r = restore(repo, &rec.snap.root, &dst, &RestoreOptions { threads: 2, ..RestoreOptions::default() }).unwrap();
+    assert!(r.errors.is_empty(), "restore errors: {:?}", r.errors);
+    assert_same_tree(expected, &dst);
+}
+
+/// The repository must pass a full check and every snapshot in it must be
+/// one of `expected` (matched by saved path) and restore exactly.
+pub fn assert_healthy(st: &MemoryStorage, expected: &[&Path]) {
+    let repo = open(st);
+    let rep = check(&repo, CheckOptions { read_data: true }).unwrap();
+    assert!(rep.ok(), "check failed: {:?}", rep.problems);
+    let set = repo.load_snapshots().unwrap();
+    assert!(set.bad.is_empty(), "{:?}", set.bad);
+    for rec in &set.items {
+        let src = expected
+            .iter()
+            .find(|p| std::fs::canonicalize(p).unwrap().as_os_str().as_bytes() == rec.snap.path.as_slice())
+            .expect("snapshot of an unknown tree");
+        assert_restores(&repo, rec, src);
+    }
+}
+
+pub fn far_future() -> Time {
+    Time { secs: 4_000_000_000, nanos: 0 }
+}
+
+pub fn prune_all_but_newest(repo: &Repository) -> umbra::Result<umbra::prune::PruneReport> {
+    prune(
+        repo,
+        &PruneOptions {
+            policy: Policy { keep_last: Some(1), ..Policy::default() },
+            max_unused: 0.0,
+            ..PruneOptions::default()
+        },
+    )
+}

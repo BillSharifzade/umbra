@@ -303,7 +303,7 @@ impl Repository {
             .filter(|l| l.kind == kind)
             .ok_or_else(|| Error::NotFound(format!("{kind:?} blob {}", id.short(12))))?;
         let pack = index.pack(loc.pack);
-        let path = pack::pack_path(&pack.name);
+        let path = pack.path();
         let sealed = self.storage.get_range(&path, u64::from(loc.offset), u64::from(loc.len))?;
         blob::open_blob(&self.keys, kind, id, &sealed, self.blob_limit(kind))
             .map_err(|e| match e {
@@ -315,7 +315,11 @@ impl Repository {
     /// Read every pack header. A pack that cannot be read is reported in
     /// [`Index::damaged`] and left out; it does not stop the others.
     pub fn load_index(&self) -> Result<Index> {
-        let listing = self.storage.list("packs/")?;
+        // Packs set aside by an interrupted prune are still readable; they
+        // sort after the real packs so the real ones win.
+        let mut listing = self.storage.list("packs/")?;
+        let trashed_from = listing.len();
+        listing.extend(self.storage.list("trash/")?);
         let n = listing.len();
         let slots: Mutex<Vec<Option<std::result::Result<PackInfo, Error>>>> =
             Mutex::new((0..n).map(|_| None).collect());
@@ -327,11 +331,13 @@ impl Repository {
                     loop {
                         let i = next.fetch_add(1, Ordering::Relaxed);
                         let Some(e) = listing.get(i) else { break };
-                        let r = pack::parse_pack_path(&e.name)
+                        let trashed = i >= trashed_from;
+                        let name = if trashed { pack::parse_trash_path(&e.name) } else { pack::parse_pack_path(&e.name) };
+                        let r = name
                             .ok_or_else(|| Error::corrupt(format!("unexpected object {}", e.name)))
                             .and_then(|name| {
                                 let entries = pack::read_header(&*self.storage, &self.keys, &e.name, e.size)?;
-                                Ok(PackInfo { name, size: e.size, entries })
+                                Ok(PackInfo { name, size: e.size, entries, trashed })
                             });
                         if let Ok(mut g) = slots.lock() {
                             if let Some(slot) = g.get_mut(i) {
@@ -464,6 +470,7 @@ impl SnapshotSet {
 #[derive(Debug, Clone, Copy)]
 pub struct Loc {
     pub pack: u32,
+    pub trashed: bool,
     pub offset: u32,
     pub len: u32,
     pub kind: Kind,
@@ -474,6 +481,14 @@ pub struct PackInfo {
     pub name: Id,
     pub size: u64,
     pub entries: Vec<BlobEntry>,
+    /// Set aside in `trash/` by a prune that has not finished.
+    pub trashed: bool,
+}
+
+impl PackInfo {
+    pub fn path(&self) -> String {
+        if self.trashed { pack::trash_path(&self.name) } else { pack::pack_path(&self.name) }
+    }
 }
 
 /// Where every blob is. Built from pack headers; never stored.
@@ -493,6 +508,7 @@ impl Index {
             for e in &p.entries {
                 map.entry(e.id).or_insert(Loc {
                     pack: i as u32,
+                    trashed: p.trashed,
                     offset: e.offset,
                     len: e.len,
                     kind: e.kind,
@@ -506,8 +522,10 @@ impl Index {
         self.map.get(id).copied()
     }
 
+    /// Is the blob in a pack that is not set aside for deletion? Writers
+    /// may rely on such blobs; readers may use any copy ([`Index::get`]).
     pub fn contains(&self, id: &Id) -> bool {
-        self.map.contains_key(id)
+        self.map.get(id).is_some_and(|l| !l.trashed)
     }
 
     pub fn blob_count(&self) -> usize {
@@ -519,8 +537,9 @@ impl Index {
         &self.packs[i as usize]
     }
 
+    /// The pack that holds the blob, unless it is only in the trash.
     pub fn pack_of(&self, id: &Id) -> Option<Id> {
-        self.get(id).map(|l| self.pack(l.pack).name)
+        self.get(id).filter(|l| !l.trashed).map(|l| self.pack(l.pack).name)
     }
 }
 

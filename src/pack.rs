@@ -111,6 +111,10 @@ pub fn trash_path(pack: &Id) -> String {
     format!("trash/{}", pack.hex())
 }
 
+pub fn parse_trash_path(path: &str) -> Option<Id> {
+    Id::from_hex(path.strip_prefix("trash/")?)
+}
+
 /// Read and open the header of the pack at `path`, whose size is `size`.
 pub fn read_header(storage: &dyn Storage, keys: &Keys, path: &str, size: u64) -> Result<Vec<BlobEntry>> {
     if size < (FOOTER + crypto::SEAL_OVERHEAD) as u64 {
