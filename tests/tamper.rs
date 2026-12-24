@@ -51,11 +51,7 @@ fn put_all(st: &MemoryStorage, objs: &BTreeMap<String, Vec<u8>>) -> MemoryStorag
 }
 
 /// What the tamperer did, for messages.
-fn variants(
-    name: &str,
-    data: &[u8],
-    other: Option<&(String, Vec<u8>)>,
-) -> Vec<(String, Option<Vec<u8>>)> {
+fn variants(data: &[u8], other: Option<&(String, Vec<u8>)>) -> Vec<(String, Option<Vec<u8>>)> {
     let mut v: Vec<(String, Option<Vec<u8>>)> = vec![("deleted".into(), None)];
     for pos in [0, data.len() / 2, data.len().saturating_sub(1)] {
         let mut d = data.to_vec();
@@ -82,7 +78,6 @@ fn variants(
             Some(od.clone()),
         ));
     }
-    let _ = name;
     v
 }
 
@@ -106,7 +101,7 @@ fn every_tamper_with_every_object_is_reported() {
             .iter()
             .find(|(n, d)| *n != name && dir_of(n) == dir_of(name) && *d != data)
             .map(|(n, d)| (n.clone(), d.clone()));
-        for (what, change) in variants(name, data, other.as_ref()) {
+        for (what, change) in variants(data, other.as_ref()) {
             cases += 1;
             let mut copy = objs.clone();
             match &change {

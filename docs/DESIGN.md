@@ -279,7 +279,7 @@ name. It reports leftovers (claims, staged packs, trash) as notes, and
 anything that makes a snapshot unrestorable or an object untrustworthy as a
 problem. The exit status is non-zero if there is a problem.
 
-What `check` detects, tested by changing every object in a repository in
+What `check --read-data` detects, tested by changing every object in a repository in
 nine ways (deleted, three bit flips, last byte removed, half removed, emptied,
 byte appended, replaced by another object of its kind): all of them, for
 every object, with one exception.
