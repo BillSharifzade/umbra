@@ -34,7 +34,7 @@ now() { date +%s.%N; }
 secs() { awk -v a="$1" -v b="$2" 'BEGIN { printf "%.3f", b - a }'; }
 mib() { awk -v b="$1" 'BEGIN { printf "%.2f", b / 1048576 }'; }
 dirsize() { du -sb "$1" | cut -f1; }
-peak() { sed -n 's/.*peak \([0-9.]*\) MiB.*/\1/p' | head -1; }
+peak() { sed -n 's/.*peak \([0-9.]*\) MiB.*/\1/p' | head -1; } # resident memory, includes the 64 MiB Argon2 buffer
 
 HAVE_RESTIC=0
 if command -v docker >/dev/null 2>&1 && docker image inspect "$RESTIC_IMAGE" >/dev/null 2>&1; then HAVE_RESTIC=1; fi
@@ -65,11 +65,16 @@ R() {
 
 step() { # tool, repo dir, label, command...
     local tool=$1 repo=$2 label=$3; shift 3
-    local before after t0 t1 out
+    local before after t0 t1 cpu
     before=$(dirsize "$repo")
-    t0=$(now); out=$("$@" 2>&1); t1=$(now)
+    t0=$(now)
+    # CPU seconds (user + system) of the command and its children; unlike
+    # wall time it hardly changes when other programs share the machine.
+    cpu=$( { TIMEFORMAT='%3U %3S'; time "$@" >"$WORK/out.txt" 2>&1; } 2>&1 )
+    t1=$(now)
     after=$(dirsize "$repo")
-    echo "$tool|$label|$(secs "$t0" "$t1")|$((after - before))|$(printf '%s' "$out" | peak)" >>"$ROWS"
+    [ "$tool" = restic ] && cpu="0 0" # the docker client's own CPU time says nothing about the container
+    echo "$tool|$label|$(secs "$t0" "$t1")|$((after - before))|$(peak <"$WORK/out.txt")|$(echo "$cpu" | awk '{ printf "%.3f", $1 + $2 }')" >>"$ROWS"
 }
 
 for round in $(seq "$ROUNDS"); do
@@ -113,14 +118,15 @@ done
 
 DATA_MIB=$(mib "$DATA_BYTES")
 echo
-echo "| tool | step | best (s) | worst (s) | MiB/s at best | repository growth (MiB) | peak memory |"
+echo "| tool | step | wall, best (s) | wall, worst (s) | CPU (s) | repository growth (MiB) | peak memory |"
 echo "|---|---|---:|---:|---:|---:|---|"
 awk -F'|' -v data="$DATA_MIB" '
 $2 != "repository size" {
     key = $1 "|" $2
-    if (!(key in seen)) { seen[key] = 1; order[++n] = key; lo[key] = $3; hi[key] = $3 }
+    if (!(key in seen)) { seen[key] = 1; order[++n] = key; lo[key] = $3; hi[key] = $3; cpu[key] = $6 }
     if ($3 + 0 < lo[key] + 0) lo[key] = $3
     if ($3 + 0 > hi[key] + 0) hi[key] = $3
+    if ($6 + 0 < cpu[key] + 0) cpu[key] = $6
     if (!(key in g)) g[key] = $4
     if ($5 + 0 > m[key] + 0) m[key] = $5
 }
@@ -128,7 +134,7 @@ $2 == "repository size" { size[$1] = $4 }
 END {
     for (i = 1; i <= n; i++) {
         key = order[i]; split(key, p, "|")
-        printf "| %s | %s | %.2f | %.2f | %.0f | %.2f | %s |\n", p[1], p[2], lo[key], hi[key], data / lo[key], g[key] / 1048576, (m[key] ? m[key] " MiB" : "-")
+        printf "| %s | %s | %.2f | %.2f | %s | %.2f | %s |\n", p[1], p[2], lo[key], hi[key], (cpu[key] + 0 > 0 ? sprintf("%.2f", cpu[key]) : "-"), g[key] / 1048576, (m[key] ? m[key] " MiB" : "-")
     }
     for (tool in size) printf "\nrepository after all steps, %s: %.2f MiB (data set %s MiB)\n", tool, size[tool] / 1048576, data
 }' "$ROWS"
