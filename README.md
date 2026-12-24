@@ -8,7 +8,7 @@ Encrypted, deduplicating snapshots, on storage that is allowed to learn as littl
 
 ## Try it in a minute
 
-Needs Rust 1.98 or newer.
+Needs Rust 1.98 or newer (`rust-version` in `Cargo.toml`; built and tested here with 1.100).
 
 ```sh
 cargo build --release --locked --bin umbra --example corpus
@@ -88,7 +88,7 @@ The machine was not quiet. This is a 13th Gen Intel i7-13620H shared with other 
 * **Random 192-bit nonces.** XChaCha20 makes random nonces safe at any volume, so there is no counter to persist, lose, or share between clients. A test reads every nonce in a repository and checks that they are distinct.
 * **Passphrase change without re-encryption.** The passphrase wraps a random master key; changing it replaces one 137-byte file. The cost is that a leaked old passphrase combined with an old copy of that file still opens the repository. If the passphrase itself was leaked, make a new repository.
 * **Tombstones.** Each snapshot records the snapshots it follows. Deleting a snapshot that a later one follows is reported by `check`, unless a sealed tombstone shows `prune` deleted it, which the storage cannot forge.
-* **Claims instead of a global lock.** Saves do not block each other or `prune`; a save announces which packs it depends on, and `prune` honours those. This depends on clocks being roughly right (see Limits).
+* **Claims instead of a global lock.** A save takes no lock; it announces which packs it depends on, and `prune` honours those. This depends on clocks being roughly right (see Limits).
 * **Storage is a trait.** Seven small methods in `src/storage/mod.rs`. `examples/mirror_storage.rs` is a complete second backend (a mirror over two others) plus a demonstration that destroys the primary and restores from the replica, in 167 lines. The same trait carries the in-memory and fault-injecting storages the tests use.
 * **No `unsafe`, few dependencies.** `#![forbid(unsafe_code)]`. Dependencies are `argon2`, `blake3`, `chacha20poly1305`, `zstd`, `rustix`, `clap`, `rpassword`, `getrandom` and `zeroize`.
 
@@ -123,7 +123,7 @@ Behaviour to know about:
 * A file whose size and modification time are unchanged, and are at least two seconds older than the previous snapshot, is not re-read; `--rehash` turns that off.
 * Files that change while being read are saved as read and reported.
 * `prune` and in-progress saves rely on claim lifetimes (24 hours) and lock lifetimes (2 hours) measured with the local clock. A save that stalls longer than its claim lifetime may lose protection.
-* Every command rebuilds its index by reading the header of every pack. It is fast to a few thousand packs and slow past that.
+* Every command rebuilds its index by reading the header of every pack, so start-up time grows with the number of packs. It has not been measured on repositories larger than the test and benchmark ones.
 * Only a local-directory backend is included. Network backends are not.
 * Directories larger than 64 MiB once serialised are refused.
 

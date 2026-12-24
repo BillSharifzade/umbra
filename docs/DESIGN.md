@@ -312,7 +312,7 @@ None of this includes names, contents or structure.
 ## Limits
 
 * A directory with more entries than fit in 64 MiB of serialised form is
-  refused (about 1.8 million chunks in one directory).
+  refused.
 * Files are saved as a stream of chunks; there is no read-ahead across files
   and one thread reads and hashes.
 * The index is rebuilt from pack headers on every command. That is one small
