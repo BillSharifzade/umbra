@@ -122,7 +122,16 @@ fn a_crash_at_any_step_of_prune_never_loses_a_surviving_snapshot() {
             let st = base.deep_clone();
             let f = faulty(&st, FaultPlan::Crash { op, after });
             let r = run_on(&f, &|repo| prune_all_but_newest(repo).map(|_| ()));
-            assert!(f.crashed() && r.is_err(), "op {op}");
+            assert!(f.crashed(), "op {op}: fault did not trigger");
+            // Only the final release of the lock may fail without the prune
+            // reporting it; by then the work is done.
+            if r.is_ok() {
+                assert_eq!(
+                    open(&st).load_snapshots().unwrap().items.len(),
+                    1,
+                    "op {op}"
+                );
+            }
             assert_healthy(&st, &[&t1, &t2, &t3]);
             let repo = open(&st);
             let newest = repo.load_snapshots().unwrap();

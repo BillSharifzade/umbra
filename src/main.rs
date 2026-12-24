@@ -419,29 +419,24 @@ fn cmd_save(cx: &Ctx, a: &SaveArgs) -> Result<()> {
     st.row(
         "saved",
         &format!(
-            "{} files, {} dirs, {} links",
+            "{} files, {} dirs, {} links   {}",
             format::count(s.files),
             format::count(s.dirs),
-            format::count(s.symlinks)
+            format::count(s.symlinks),
+            st.dim(&format::bytes(s.bytes))
         ),
     );
-    let rate = if rep.elapsed.as_secs_f64() > 0.0 {
-        s.bytes as f64 / rep.elapsed.as_secs_f64()
+    let unchanged = if rep.files_unchanged > 0 {
+        st.dim(&format!(
+            "   {} unchanged files not re-read",
+            format::count(rep.files_unchanged)
+        ))
     } else {
-        0.0
+        String::new()
     };
     st.row(
-        "size",
-        &format!(
-            "{}   {}",
-            format::bytes(s.bytes),
-            st.dim(&format!(
-                "{} in {}  ({}/s)",
-                format::bytes(rep.bytes_read),
-                format::duration(rep.elapsed),
-                format::bytes(rate as u64)
-            ))
-        ),
+        "read",
+        &format!("{} from disk{unchanged}", format::bytes(rep.bytes_read)),
     );
     let pct = if s.bytes == 0 {
         0.0
@@ -459,12 +454,19 @@ fn cmd_save(cx: &Ctx, a: &SaveArgs) -> Result<()> {
             ))
         ),
     );
-    if rep.files_unchanged > 0 {
-        st.row(
-            "unchanged",
-            &format!("{} files not re-read", format::count(rep.files_unchanged)),
-        );
-    }
+    let rate = if rep.elapsed.as_secs_f64() > 0.0 {
+        s.bytes as f64 / rep.elapsed.as_secs_f64()
+    } else {
+        0.0
+    };
+    st.row(
+        "time",
+        &format!(
+            "{}   {}",
+            format::duration(rep.elapsed),
+            st.dim(&format!("{}/s of data covered", format::bytes(rate as u64)))
+        ),
+    );
     if let Some(p) = rep.parent {
         st.row("parent", &short(&p));
     }

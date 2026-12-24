@@ -23,7 +23,7 @@
 
 use crate::blob;
 use crate::error::{Error, Result};
-use crate::id::{Id, IdMap, IdSet};
+use crate::id::{Id, IdSet};
 use crate::model::Time;
 use crate::pack::{self, PackBuilder, TARGET_PACK_BYTES};
 use crate::repo::{Repository, SnapshotRecord};
@@ -335,10 +335,14 @@ fn run(repo: &Repository, opts: &PruneOptions, now: Time) -> Result<PruneReport>
 
     // Set aside, then look again.
     let mut moved: Vec<(Id, u64)> = Vec::new();
+    let mut was_dead: IdSet = IdSet::default();
     for &i in dead.iter().chain(&rewrite) {
         let p = index.pack(i as u32);
         st.rename(&pack::pack_path(&p.name), &pack::trash_path(&p.name))?;
         moved.push((p.name, p.size));
+        if dead.contains(&i) {
+            was_dead.insert(p.name);
+        }
     }
     let restore_all = |moved: &[(Id, u64)]| -> Result<()> {
         for (name, _) in moved {
@@ -355,7 +359,7 @@ fn run(repo: &Repository, opts: &PruneOptions, now: Time) -> Result<PruneReport>
             "a save finished while pruning; nothing was deleted, run prune again".into(),
         ));
     }
-    let mut removed = 0usize;
+    let (mut removed_dead, mut removed_rewritten) = (0usize, 0usize);
     for (name, size) in &moved {
         if protected_after.contains(name) {
             st.rename(&pack::trash_path(name), &pack::pack_path(name))?;
@@ -363,11 +367,15 @@ fn run(repo: &Repository, opts: &PruneOptions, now: Time) -> Result<PruneReport>
             continue;
         }
         st.delete(&pack::trash_path(name))?;
-        removed += 1;
+        if was_dead.contains(name) {
+            removed_dead += 1;
+        } else {
+            removed_rewritten += 1;
+        }
         rep.bytes_freed += size;
     }
-    rep.packs_removed = dead.len().min(removed);
-    rep.packs_rewritten = removed - rep.packs_removed;
+    rep.packs_removed = removed_dead;
+    rep.packs_rewritten = removed_rewritten;
     rep.bytes_rewritten = written;
     rep.bytes_freed = rep.bytes_freed.saturating_sub(written);
 
@@ -419,17 +427,6 @@ fn housekeeping(repo: &Repository, now: Time, ttl: i64, kept: &[&SnapshotRecord]
         }
     }
     Ok(())
-}
-
-/// Not used by prune itself: the packs each blob can be found in, for tests.
-pub fn blob_packs(index: &crate::repo::Index) -> IdMap<Vec<Id>> {
-    let mut m: IdMap<Vec<Id>> = IdMap::default();
-    for p in &index.packs {
-        for e in &p.entries {
-            m.entry(e.id).or_default().push(p.name);
-        }
-    }
-    m
 }
 
 #[cfg(test)]

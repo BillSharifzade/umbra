@@ -114,7 +114,7 @@ pub fn check(repo: &Repository, opts: CheckOptions) -> crate::Result<CheckReport
         let mut bad_trees = 0usize;
         let mut found: Vec<(Id, Node)> = Vec::new();
         cache.walk(&r.snap.root, &mut visited, &mut |id, node| {
-            found.push((*id, node.clone()))
+            found.push((*id, node.clone()));
         });
         for (id, node) in &found {
             match node {

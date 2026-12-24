@@ -468,7 +468,7 @@ impl Sky {
                 let is_added = g.intro == i;
                 match &mut run {
                     Some((k, _, end)) if *k == is_added && (g.start - *end).abs() < 1e-9 => {
-                        *end = g.start + g.span
+                        *end = g.start + g.span;
                     }
                     _ => {
                         flush(&mut run, &mut shared, &mut added);

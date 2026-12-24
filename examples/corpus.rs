@@ -4,6 +4,7 @@
 //! corpus gen DIR MIB SEED     create about MIB mebibytes of mixed files
 //! corpus edit DIR SEED        overwrite a few bytes in about 2% of the files
 //! corpus insert DIR SEED      insert 37 bytes into the middle of the 4 largest files
+//! corpus remove DIR SEED      delete about 4% of the files
 //! ```
 //!
 //! The mix is source-like text (compressible), random binary (not), and a few
@@ -162,6 +163,21 @@ fn insert(dir: &Path, seed: u64) -> std::io::Result<()> {
     Ok(())
 }
 
+fn remove(dir: &Path, seed: u64) -> std::io::Result<()> {
+    let mut rng = Rng(seed | 1);
+    let mut all = Vec::new();
+    files(dir, &mut all);
+    let mut gone = 0;
+    for (p, _) in all {
+        if rng.below(25) == 0 {
+            fs::remove_file(p)?;
+            gone += 1;
+        }
+    }
+    println!("removed {gone} files");
+    Ok(())
+}
+
 fn main() -> ExitCode {
     let a: Vec<String> = std::env::args().collect();
     let num = |i: usize| a.get(i).and_then(|s| s.parse::<u64>().ok());
@@ -169,8 +185,11 @@ fn main() -> ExitCode {
         (Some("gen"), Some(d), Some(mib), Some(seed)) => generate(Path::new(d), mib, seed),
         (Some("edit"), Some(d), Some(seed), _) => edit(Path::new(d), seed),
         (Some("insert"), Some(d), Some(seed), _) => insert(Path::new(d), seed),
+        (Some("remove"), Some(d), Some(seed), _) => remove(Path::new(d), seed),
         _ => {
-            eprintln!("usage: corpus gen DIR MIB SEED | edit DIR SEED | insert DIR SEED");
+            eprintln!(
+                "usage: corpus gen DIR MIB SEED | edit DIR SEED | insert DIR SEED | remove DIR SEED"
+            );
             return ExitCode::from(2);
         }
     };
