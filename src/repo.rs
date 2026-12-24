@@ -207,7 +207,7 @@ impl Repository {
         &self.cfg
     }
 
-    pub(crate) fn keys(&self) -> &Keys {
+    pub fn keys(&self) -> &Keys {
         &self.keys
     }
 
