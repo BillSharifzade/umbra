@@ -273,7 +273,6 @@ fn run(
         files_unchanged: 0,
         bytes_read: 0,
         failure: &failure,
-        root,
         tree_cache: HashMap::new(),
     };
     let parent_root = parent.map(|(s, _)| s.root);
@@ -474,7 +473,6 @@ struct Walker<'a> {
     files_unchanged: u64,
     bytes_read: u64,
     failure: &'a Failure,
-    root: &'a Path,
     tree_cache: HashMap<Id, Arc<Tree>>,
 }
 
@@ -639,19 +637,13 @@ impl Walker<'_> {
                 self.warn(&child, format!("{kind}; not saved"));
                 continue;
             };
-            let (mode, mtime) = match &content {
-                Content::File { .. } | Content::Dir { .. } | Content::Symlink { .. } => {
-                    (meta.mode() & 0o7777, time_of(&meta))
-                }
-            };
             entries.push(Entry {
                 name,
-                mode,
-                mtime,
+                mode: meta.mode() & 0o7777,
+                mtime: time_of(&meta),
                 content,
             });
         }
-        let _ = self.root;
         let bytes = Tree { entries }.encode()?;
         let id = blob_id(self.keys, Kind::Tree, &bytes);
         self.submit(Kind::Tree, id, &bytes)?;
