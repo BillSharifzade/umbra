@@ -29,7 +29,7 @@ export UMBRA_PASSPHRASE=bench-passphrase UMBRA_REPO=$WORK/repo-umbra
 now() { date +%s.%N; }
 secs() { awk -v a="$1" -v b="$2" 'BEGIN { printf "%.2f", b - a }'; }
 rate() { awk -v m="$1" -v s="$2" 'BEGIN { if (s > 0) printf "%.0f", m / s; else print "-" }'; }
-mib() { awk -v b="$1" 'BEGIN { printf "%.1f", b / 1048576 }'; }
+mib() { awk -v b="$1" 'BEGIN { printf "%.2f", b / 1048576 }'; }
 dirsize() { du -sb "$1" | cut -f1; }
 peak() { sed -n 's/.*peak \([0-9.]* [KMG]iB\).*/\1/p' | head -1; }
 
@@ -59,10 +59,10 @@ step_umbra() { # label, command...
 
 step_umbra "first save" "$UMBRA" save --threads $THREADS "$DATA"
 step_umbra "second save, nothing changed" "$UMBRA" save --threads $THREADS "$DATA"
-"$CORPUS" edit "$DATA" 7 >/dev/null
+echo "edit:    $("$CORPUS" edit "$DATA" 7)"
 sleep 3
 step_umbra "save after small edits (2% of files, 3 x 16 bytes)" "$UMBRA" save --threads $THREADS "$DATA"
-"$CORPUS" insert "$DATA" 9 >/dev/null
+echo "insert:  $("$CORPUS" insert "$DATA" 9)"
 sleep 3
 step_umbra "save after inserting 37 bytes into 4 big files" "$UMBRA" save --threads $THREADS "$DATA"
 step_umbra "restore latest" "$UMBRA" restore latest "$WORK/restored"
@@ -76,7 +76,7 @@ if command -v docker >/dev/null 2>&1 && docker image inspect "$RESTIC_IMAGE" >/d
     rm -rf "$DATA" "$WORK/restored"
     "$CORPUS" gen "$DATA" "$MIB" 1 >/dev/null
     sleep 3
-    R() { docker run --rm --memory=1g --cpus=$THREADS -e RESTIC_PASSWORD=bench-passphrase \
+    R() { docker run --rm --memory=1g --cpus=$THREADS --user "$(id -u):$(id -g)" -e RESTIC_CACHE_DIR=/tmp/restic-cache -e RESTIC_PASSWORD=bench-passphrase \
           -v "$DATA":/data:ro -v "$WORK/repo-restic":/repo -v "$WORK/restic-out":/out "$RESTIC_IMAGE" -r /repo "$@"; }
     mkdir -p "$WORK/repo-restic" "$WORK/restic-out"
     echo "init:    docker run --rm --memory=1g --cpus=$THREADS $RESTIC_IMAGE -r /repo init"

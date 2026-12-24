@@ -210,7 +210,7 @@ impl Sky {
             step,
             thick: (step * 0.74).min(0.07),
             corona_in: rings_out + 0.014,
-            corona_len: (0.985 - rings_out - 0.014).clamp(0.05, 0.2),
+            corona_len: (0.985 - rings_out - 0.014).clamp(0.05, 0.11),
         }
     }
 
@@ -618,7 +618,7 @@ impl Sky {
         );
         let _ = writeln!(
             s,
-            "<text class=\"t d\" x=\"{x0}\" y=\"{}\">Angle is bytes. Outer band: taller where more snapshots keep the data.</text>",
+            "<text class=\"t d\" x=\"{x0}\" y=\"{}\">Angle is bytes. Outer band: taller where more snapshots keep it.</text>",
             ly + 90.0
         );
         s.push_str("</svg>\n");
