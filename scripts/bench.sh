@@ -2,7 +2,7 @@
 # Reproduces every number in README.md.
 #
 #   scripts/bench.sh [MIB]          data set size in MiB (default 300)
-#   ROUNDS=3                        repetitions; the table shows the median
+#   ROUNDS=3                        repetitions; the table shows the best and the worst
 #
 # It builds the release binary, generates a deterministic data set with
 # `examples/corpus.rs`, then times: a first save, a second save of unchanged
@@ -41,7 +41,7 @@ if command -v docker >/dev/null 2>&1 && docker image inspect "$RESTIC_IMAGE" >/d
 
 echo "machine:    $(lscpu | sed -n 's/^Model name: *//p'), $(nproc) threads visible, load average at start $(cut -d' ' -f1-3 /proc/loadavg)"
 echo "filesystem: $(df -T "$WORK" | tail -1 | awk '{print $2}')"
-echo "data:       $MIB MiB, $ROUNDS rounds, median shown"
+echo "data:       $MIB MiB, $ROUNDS rounds, best and worst shown"
 echo
 echo "umbra:   umbra init                      (Argon2id 64 MiB x 3, chunks 256 KiB / 1 MiB / 4 MiB, zstd 3)"
 echo "         umbra save --threads $THREADS DATA"
@@ -113,26 +113,22 @@ done
 
 DATA_MIB=$(mib "$DATA_BYTES")
 echo
-echo "| tool | step | seconds (median) | MiB/s | repository growth (MiB) | peak memory |"
-echo "|---|---|---:|---:|---:|---|"
+echo "| tool | step | best (s) | worst (s) | MiB/s at best | repository growth (MiB) | peak memory |"
+echo "|---|---|---:|---:|---:|---:|---|"
 awk -F'|' -v data="$DATA_MIB" '
-function median(s, n,   a, i, j, t, k) {
-    k = split(s, a, " "); n = k
-    for (i = 2; i <= n; i++) { t = a[i]; for (j = i - 1; j >= 1 && a[j] + 0 > t + 0; j--) a[j+1] = a[j]; a[j+1] = t }
-    return a[int((n + 1) / 2)]
-}
 $2 != "repository size" {
     key = $1 "|" $2
-    if (!(key in seen)) { seen[key] = 1; order[++n] = key }
-    t[key] = t[key] " " $3
+    if (!(key in seen)) { seen[key] = 1; order[++n] = key; lo[key] = $3; hi[key] = $3 }
+    if ($3 + 0 < lo[key] + 0) lo[key] = $3
+    if ($3 + 0 > hi[key] + 0) hi[key] = $3
     if (!(key in g)) g[key] = $4
     if ($5 + 0 > m[key] + 0) m[key] = $5
 }
 $2 == "repository size" { size[$1] = $4 }
 END {
     for (i = 1; i <= n; i++) {
-        key = order[i]; split(key, p, "|"); s = median(t[key])
-        printf "| %s | %s | %.2f | %.0f | %.2f | %s |\n", p[1], p[2], s, data / s, g[key] / 1048576, (m[key] ? m[key] " MiB" : "-")
+        key = order[i]; split(key, p, "|")
+        printf "| %s | %s | %.2f | %.2f | %.0f | %.2f | %s |\n", p[1], p[2], lo[key], hi[key], data / lo[key], g[key] / 1048576, (m[key] ? m[key] " MiB" : "-")
     }
     for (tool in size) printf "\nrepository after all steps, %s: %.2f MiB (data set %s MiB)\n", tool, size[tool] / 1048576, data
 }' "$ROWS"
