@@ -228,16 +228,16 @@ fn setuid_and_setgid_are_never_restored_but_sticky_is() {
         &raw_tree(&[
             (b"dir", 0o3777, E::Dir(sub)),
             (
-                b"suid",
-                0o4755,
+                b"sgid",
+                0o2755,
                 E::File {
                     size: 7,
                     chunks: &[(data, 7)],
                 },
             ),
             (
-                b"sgid",
-                0o2755,
+                b"suid",
+                0o4755,
                 E::File {
                     size: 7,
                     chunks: &[(data, 7)],

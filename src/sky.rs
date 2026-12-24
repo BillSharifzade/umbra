@@ -11,8 +11,8 @@
 //! accent colour where snapshot `i` brought the chunk in, in grey where it
 //! shares it with an earlier snapshot, and as an empty track where the
 //! chunk is not in snapshot `i`. Outside the rings, the corona is a
-//! histogram of persistence: the longer a ray, the more snapshots keep that
-//! data.
+//! histogram of persistence: the taller the band, the more snapshots keep
+//! that data.
 //!
 //! One geometry serves both outputs: the terminal render and the SVG sample
 //! or trace the same model.
@@ -405,31 +405,31 @@ impl Sky {
         );
         let _ = writeln!(s, "<rect width=\"{W}\" height=\"{H}\" fill=\"#08080b\"/>");
 
-        // Corona: rays, grouped by strength so the file stays small.
+        // Corona: one wedge per group of chunks, as tall as the share of
+        // snapshots that keep it. Grouped by strength so the file stays small.
         let mut buckets: [String; 4] = Default::default();
         for g in &self.groups {
             let p = self.persistence(g);
-            let a = g.start + g.span / 2.0;
             let len = 0.02 + geo.corona_len * f64::from(p);
-            let (r1, r2) = ((geo.corona_in) * R, (geo.corona_in + len) * R);
             let b = ((p * 3.99) as usize).min(3);
             if let Some(d) = buckets.get_mut(b) {
-                let _ = write!(
+                sector(
                     d,
-                    "M{:.1} {:.1}L{:.1} {:.1}",
-                    CX + r1 * a.sin(),
-                    CY - r1 * a.cos(),
-                    CX + r2 * a.sin(),
-                    CY - r2 * a.cos()
+                    CX,
+                    CY,
+                    geo.corona_in * R,
+                    (geo.corona_in + len) * R,
+                    g.start,
+                    g.start + g.span,
                 );
             }
         }
         for (b, d) in buckets.iter().enumerate() {
             if !d.is_empty() {
-                let op = 0.18 + 0.2 * b as f64;
+                let op = 0.22 + 0.22 * b as f64;
                 let _ = writeln!(
                     s,
-                    "<path d=\"{d}\" stroke=\"#d8d8e0\" stroke-opacity=\"{op:.2}\" stroke-width=\"1.1\" fill=\"none\"/>"
+                    "<path d=\"{d}\" fill=\"#d8d8e0\" fill-opacity=\"{op:.2}\" stroke=\"#08080b\" stroke-width=\"0.8\"/>"
                 );
             }
         }
@@ -618,7 +618,7 @@ impl Sky {
         );
         let _ = writeln!(
             s,
-            "<text class=\"t d\" x=\"{x0}\" y=\"{}\">Angle is bytes. Rays: how many snapshots keep that data.</text>",
+            "<text class=\"t d\" x=\"{x0}\" y=\"{}\">Angle is bytes. Outer band: taller where more snapshots keep the data.</text>",
             ly + 90.0
         );
         s.push_str("</svg>\n");
@@ -698,7 +698,7 @@ mod tests {
         let src = tmp.path().join("s");
         fs::create_dir(&src).unwrap();
         let blob = |seed: u8, n: usize| -> Vec<u8> {
-            let mut s = (u64::from(seed) * 0x9E37_79B9_7F4A_7C15) | 1;
+            let mut s = u64::from(seed).wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
             (0..n)
                 .map(|_| {
                     s ^= s << 13;
@@ -746,8 +746,8 @@ mod tests {
         let a = g.start + g.span / 2.0;
         let r = geo.r0 + geo.thick / 2.0;
         assert_eq!(sky.classify(r * a.sin(), -r * a.cos()), Class::Added(0));
-        // Newest ring over data that only the oldest snapshot has: empty track.
-        let only_first = sky.groups.iter().find(|g| g.mask == 0b001).unwrap();
+        // Newest ring over data that the first two snapshots have: empty track.
+        let only_first = sky.groups.iter().find(|g| g.mask == 0b011).unwrap();
         let a = only_first.start + only_first.span / 2.0;
         let r = geo.r0 + 2.0 * geo.step + geo.thick / 2.0;
         assert_eq!(sky.classify(r * a.sin(), -r * a.cos()), Class::Track(2));
