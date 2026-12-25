@@ -20,8 +20,9 @@ impl LocalStorage {
     /// Use `root`, creating it if needed.
     pub fn create(root: impl Into<PathBuf>) -> Result<Self> {
         let root = root.into();
-        fs::create_dir_all(&root).ctx(|| format!("creating {}", root.display()))?;
-        Ok(Self { root, sync: true })
+        let this = Self { root, sync: true };
+        this.create_dirs(&this.root)?;
+        Ok(this)
     }
 
     /// Use an existing directory.
@@ -50,6 +51,35 @@ impl LocalStorage {
     fn path(&self, name: &str) -> Result<PathBuf> {
         check_name(name)?;
         Ok(self.root.join(name))
+    }
+
+    /// Like `create_dir_all`, but makes every new directory durable: the
+    /// parent of each directory that had to be created is synced, so a power
+    /// cut cannot lose a directory (and the objects in it) after the call has
+    /// returned.
+    fn create_dirs(&self, dir: &Path) -> Result<()> {
+        let mut missing = Vec::new();
+        let mut at = Some(dir);
+        while let Some(d) = at {
+            if d.as_os_str().is_empty() || d.exists() {
+                break;
+            }
+            missing.push(d);
+            at = d.parent();
+        }
+        for d in missing.into_iter().rev() {
+            match fs::create_dir(d) {
+                Ok(()) => {}
+                Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(Error::io(format!("creating {}", d.display()), e)),
+            }
+            let parent = match d.parent() {
+                Some(p) if !p.as_os_str().is_empty() => p,
+                _ => Path::new("."),
+            };
+            self.sync_dir(parent)?;
+        }
+        Ok(())
     }
 
     fn sync_dir(&self, dir: &Path) -> Result<()> {
@@ -118,7 +148,7 @@ impl Storage for LocalStorage {
         let dir = dest
             .parent()
             .ok_or_else(|| Error::Usage("object has no parent".into()))?;
-        fs::create_dir_all(dir).ctx(|| format!("creating {}", dir.display()))?;
+        self.create_dirs(dir)?;
         let mut tag = [0u8; 8];
         crate::crypto::fill_random(&mut tag)?;
         let tmp = dir.join(format!(".tmp-{}", crate::id::hex(&tag)));
@@ -140,7 +170,7 @@ impl Storage for LocalStorage {
     fn rename(&self, from: &str, to: &str) -> Result<()> {
         let (a, b) = (self.path(from)?, self.path(to)?);
         if let Some(dir) = b.parent() {
-            fs::create_dir_all(dir).ctx(|| format!("creating {}", dir.display()))?;
+            self.create_dirs(dir)?;
         }
         fs::rename(&a, &b).map_err(|e| map_err(from, e))?;
         if let Some(dir) = b.parent() {
@@ -230,6 +260,17 @@ mod tests {
         fs::create_dir_all(s.root().join("t")).unwrap();
         fs::write(s.root().join("t/.tmp-123"), b"junk").unwrap();
         assert_eq!(s.list("t/").unwrap(), []);
+    }
+
+    #[test]
+    fn new_directories_are_created_below_missing_parents() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = LocalStorage::create(dir.path().join("a/b/repo")).unwrap();
+        s.put("packs/ab/object", b"x").unwrap();
+        s.rename("packs/ab/object", "trash/cd/object").unwrap();
+        assert_eq!(s.get("trash/cd/object").unwrap(), b"x");
+        // Creating over an existing tree is fine too.
+        LocalStorage::create(dir.path().join("a/b/repo")).unwrap();
     }
 
     #[test]
