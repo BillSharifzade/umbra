@@ -276,7 +276,7 @@ fn run(repo: &Repository, opts: &PruneOptions, now: Time) -> Result<PruneReport>
         crate::check::verify_packs(repo, &index, Some(&wanted), &mut found, &mut bad);
         if let Some(p) = found.problems.first() {
             return Err(Error::corrupt(format!(
-                "{} problems in the data of the snapshots to keep (first: {}: {}); nothing is deleted. Run `umbra check --read-data`",
+                "damaged data in the snapshots to keep: {} (first: {}: {}); nothing is deleted. Run `umbra check --read-data`",
                 found.problems.len(),
                 p.object,
                 p.what

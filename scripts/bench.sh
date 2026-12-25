@@ -15,7 +15,8 @@ cd "$(dirname "$0")/.."
 
 MIB=${1:-300}
 ROUNDS=${ROUNDS:-3}
-WORK=${UMBRA_BENCH_DIR:-${TMPDIR:-/tmp}/umbra-bench}
+# On the disk that holds the repository, not on a memory-backed /tmp, where syncs cost nothing.
+WORK=${UMBRA_BENCH_DIR:-$PWD/target/umbra-bench}
 RESTIC_IMAGE=${RESTIC_IMAGE:-restic/restic:latest}
 THREADS=2
 
