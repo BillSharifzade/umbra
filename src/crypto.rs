@@ -83,7 +83,7 @@ pub struct KdfParams {
 impl KdfParams {
     /// Upper bounds applied to parameters read from storage, so a hostile
     /// config cannot make `open` allocate without limit.
-    pub const MAX_MEMORY_KIB: u32 = 4 * 1024 * 1024;
+    pub const MAX_MEMORY_KIB: u32 = 1024 * 1024;
     pub const MAX_ITERATIONS: u32 = 64;
     pub const MAX_LANES: u32 = 64;
 
@@ -270,6 +270,14 @@ mod tests {
             lanes: 1,
         };
         assert!(bad.validate().is_err());
+        // A config may ask for at most 1 GiB: 2 GiB is refused, 1 GiB is not.
+        let mem = |memory_kib| KdfParams {
+            memory_kib,
+            iterations: 1,
+            lanes: 1,
+        };
+        assert!(mem(2 * 1024 * 1024).validate().is_err());
+        assert!(mem(1024 * 1024).validate().is_ok());
         assert!(KdfParams::default().validate().is_ok());
     }
 
