@@ -31,28 +31,32 @@ the files, and `corpus insert` inserts 37 bytes into the middle of the 4 largest
 
 ## Last run
 
-`ROUNDS=2 scripts/bench.sh 120`: 120 MiB in 120 files, 13th Gen Intel i7-13620H, btrfs, six hardware
-threads, load average 24–30 during the run. Because the machine was loaded, wall times varied by up
-to 40× between rounds; only the CPU column is stable. restic ran in a container that was not under
-the same CPU limits as `umbra`, so its wall times are not comparable and are not listed. This table
-is due to be rerun on an idle machine.
+`scripts/bench.sh`: 300 MiB in 252 files, three rounds, 13th Gen Intel i7-13620H, btrfs, Linux 7.3.9, ten hardware
+threads visible, load average 0.25 at the start and 0.48 at the end.
 
 | tool | step | wall, best (s) | wall, worst (s) | CPU (s) | repository growth (MiB) | peak memory |
 |---|---|---:|---:|---:|---:|---|
-| umbra | first save | 0.62 | 5.15 | 1.28 | 62.55 | 73.7 MiB |
-| umbra | second save, nothing changed | 0.16 | 1.19 | 0.15 | 0.00 | 67.5 MiB |
-| umbra | save after small edits | 1.47 | 3.78 | 0.51 | 0.01 | 67.4 MiB |
-| umbra | save after inserting bytes | 0.46 | 21.24 | 0.48 | 2.11 | 67.5 MiB |
-| umbra | restore latest | 0.48 | 17.87 | 0.74 | 0.00 | 67.5 MiB |
-| restic | first save | – | – | – | 62.69 | – |
-| restic | second save, nothing changed | – | – | – | 0.00 | – |
-| restic | save after small edits | – | – | – | 0.01 | – |
-| restic | save after inserting bytes | – | – | – | 2.76 | – |
-| restic | restore latest | – | – | – | 0.00 | – |
+| umbra | first save | 0.72 | 1.67 | 1.31 | 223.57 | 101 MiB |
+| umbra | second save, nothing changed | 0.09 | 0.10 | 0.09 | 0.00 | 67.5 MiB |
+| umbra | save after small edits | 0.09 | 0.10 | 0.09 | 0.02 | 67.6 MiB |
+| umbra | save after inserting bytes | 0.20 | 0.21 | 0.21 | 3.58 | 67.5 MiB |
+| umbra | restore latest | 0.36 | 0.39 | 0.62 | 0.00 | 67.6 MiB |
+| restic | first save | 1.79 | 1.86 | 2.69 | 223.78 | - |
+| restic | second save, nothing changed | 0.67 | 0.73 | 0.48 | 0.00 | - |
+| restic | save after small edits | 0.67 | 0.71 | 0.47 | 0.03 | - |
+| restic | save after inserting bytes | 0.80 | 0.84 | 0.73 | 8.27 | - |
+| restic | restore latest | 0.90 | 0.95 | 0.92 | 0.00 | - |
 
-Repository after all steps: umbra 64.97 MiB, restic 66.09 MiB (data set 120 MiB).
+Repository after all steps: umbra 226.42 MiB, restic 232.19 MiB (data set 300 MiB). The small-edit step changed 2 files.
 
-In this data set 1 file was changed by the small-edit step.
+How to read it:
+
+* Opening a repository costs restic about 0.5 s (`restic cat config`) and umbra about 0.1 s (`umbra list`), measured
+  separately on a nearly empty repository. Both derive a key from the passphrase, restic with scrypt and umbra with
+  Argon2id, at their defaults. This fixed cost is most of the difference in the saves that store little.
+* umbra's slowest first save took 1.67 s against 0.72 s for the best one; restic's took between 1.79 and 1.86 s.
+* The files had just been written and were in the page cache for both tools, so the disk's read speed plays no part.
+* restic does much that umbra does not: remote backends, mounting, many platforms and years of use.
 
 ## Updating
 

@@ -51,18 +51,18 @@ umbra sky --svg sky.svg
 
 ## Measured
 
-120 MiB of generated files, saved four times with changes in between, then restored, with umbra and with restic 0.20.0. `ROUNDS=2 scripts/bench.sh 120` on a 13th Gen Intel i7-13620H (btrfs, six hardware threads, load average 24 to 30 at the time).
+300 MiB of generated files, saved four times with changes in between, then restored, with umbra and with restic 0.20.0, two threads each. `scripts/bench.sh` on an idle 13th Gen Intel i7-13620H with btrfs; times are the best of three rounds.
 
-| step | umbra CPU (s) | umbra stored (MiB) | restic stored (MiB) | umbra peak memory |
-|---|---:|---:|---:|---|
-| first save | 1.28 | 62.55 | 62.69 | 73.7 MiB |
-| second save, nothing changed | 0.15 | 0.00 | 0.00 | 67.5 MiB |
-| save after small edits | 0.51 | 0.01 | 0.01 | 67.4 MiB |
-| save after inserting bytes | 0.48 | 2.11 | 2.76 | 67.5 MiB |
-| restore latest | 0.74 | 0.00 | 0.00 | 67.5 MiB |
-| repository after all steps | | 64.97 | 66.09 | |
+| step | umbra time (s) | restic time (s) | umbra CPU (s) | restic CPU (s) | umbra stored (MiB) | restic stored (MiB) |
+|---|---:|---:|---:|---:|---:|---:|
+| first save | 0.72 | 1.79 | 1.31 | 2.69 | 223.57 | 223.78 |
+| second save, nothing changed | 0.09 | 0.67 | 0.09 | 0.48 | 0.00 | 0.00 |
+| save after small edits | 0.09 | 0.67 | 0.09 | 0.47 | 0.02 | 0.03 |
+| save after inserting bytes | 0.20 | 0.80 | 0.21 | 0.73 | 3.58 | 8.27 |
+| restore latest | 0.36 | 0.90 | 0.62 | 0.92 | 0.00 | 0.00 |
+| repository after all steps | | | | | 226.42 | 232.19 |
 
-The small edit changed 1 file; the insert step put 37 bytes into the middle of each of the 4 largest files. Peak memory includes the 64 MiB Argon2id buffer. Wall-clock times, restic's settings and the commands are in [docs/BENCHMARKS.md](docs/BENCHMARKS.md); CPU seconds are shown here because wall time on that run varied by up to 40× with load. The two tools store about the same amount.
+The small edit changed 2 files; the insert step put 37 bytes into the middle of each of the 4 largest files. Opening a repository, which includes deriving the key from the passphrase, takes restic about 0.5 s and umbra 0.1 s at their default settings; that is most of the difference in the three short saves. umbra peaked at 101 MiB of memory, 64 MiB of it for Argon2id. The slowest rounds, the settings and the commands are in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 
 ## Design decisions
 
