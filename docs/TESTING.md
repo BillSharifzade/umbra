@@ -1,6 +1,6 @@
 # Testing
 
-98 tests (68 unit, 30 integration), run with `cargo test`. `cargo fmt --check` and
+107 tests (70 unit, 37 integration), run with `cargo test`. `cargo fmt --check` and
 `cargo clippy --all-targets --all-features -- -D warnings` are clean; CI runs both, the tests and a
 release build.
 

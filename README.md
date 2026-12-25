@@ -77,7 +77,7 @@ The small edit changed 1 file; the insert step put 37 bytes into the middle of e
 
 ## Tests
 
-98 tests: round trips of generated trees, crashes injected at every storage operation of save and prune, a save run at every step of a prune and the reverse, every object of a repository tampered with in nine ways, hand-built hostile snapshots, prune with damaged snapshots, and the command line. See [docs/TESTING.md](docs/TESTING.md).
+107 tests: round trips of generated trees, crashes injected at every storage operation of save and prune, a save run at every step of a prune and the reverse, every object of a repository tampered with in nine ways, hand-built hostile snapshots, prune with damaged snapshots, and the command line. See [docs/TESTING.md](docs/TESTING.md).
 
 ## Limits
 
