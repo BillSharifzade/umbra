@@ -227,13 +227,6 @@ fn run(repo: &Repository, opts: &PruneOptions, now: Time) -> Result<PruneReport>
 
     let protected_before = live_claims(repo, now, opts.claim_ttl_secs)?;
 
-    if !opts.dry_run {
-        for id in &rep.forgotten {
-            repo.write_tombstone(id, now)?;
-            st.delete(&Repository::meta_path("snapshots", id))?;
-        }
-    }
-
     // Mark.
     let index = repo.load_index()?;
     for (name, e) in &index.damaged {
@@ -257,8 +250,13 @@ fn run(repo: &Repository, opts: &PruneOptions, now: Time) -> Result<PruneReport>
         .collect();
     let missing = needed.iter().filter(|id| index.get(id).is_none()).count();
     if missing > 0 {
+        let damaged = if index.damaged.is_empty() {
+            String::new()
+        } else {
+            format!(" ({} packs are unreadable)", index.damaged.len())
+        };
         return Err(Error::corrupt(format!(
-            "{missing} blobs needed by snapshots are in no pack; nothing is deleted. Run `umbra check`"
+            "{missing} blobs needed by the snapshots to keep are in no readable pack{damaged}; nothing is deleted. Run `umbra check`"
         )));
     }
 
@@ -331,6 +329,15 @@ fn run(repo: &Repository, opts: &PruneOptions, now: Time) -> Result<PruneReport>
     }
     if !builder.is_empty() {
         flush(builder, &mut written)?;
+    }
+
+    // Everything the snapshots to keep need has been found, and what has to
+    // be copied has been copied and verified. Only now are the others
+    // forgotten: had a step above failed, their older copies, which may be
+    // the only intact ones, would already be gone.
+    for id in &rep.forgotten {
+        repo.write_tombstone(id, now)?;
+        st.delete(&Repository::meta_path("snapshots", id))?;
     }
 
     // Set aside, then look again.

@@ -61,6 +61,10 @@ enum Cmd {
     /// Verify the repository.
     Check(CheckArgs),
     /// Forget old snapshots and reclaim space.
+    ///
+    /// Nothing is forgotten unless every snapshot that is kept can be read and
+    /// every blob it needs is present. Prune does not read all data; run
+    /// `umbra check --read-data` first.
     Prune(PruneArgs),
     /// Change the passphrase. No data is re-encrypted.
     Passwd(PasswdArgs),
