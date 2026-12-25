@@ -12,18 +12,18 @@ the files, and `corpus insert` inserts 37 bytes into the middle of the 4 largest
 
 * umbra: `umbra init` (Argon2id 64 MiB × 3, chunks 256 KiB / 1 MiB / 4 MiB, zstd level 3),
   `umbra save --threads 2 DATA`, `umbra restore latest OUT`.
-* restic 0.20.0 in a container, repository version 2, default compression and chunking:
-  `docker run --rm --memory=1g --cpus=2 restic/restic:latest -r /repo init`, then
-  `... backup /data` and `... restore latest --target /out`. Without Docker and the image, that half
-  is skipped.
+* restic 0.20.0, repository version 2, default compression and chunking, run directly with
+  `GOMAXPROCS=2`: `restic -r REPO init`, `restic -r REPO backup DATA`,
+  `restic -r REPO restore latest:DATA --target OUT`. The script uses the `restic` on the path or the
+  one named by `RESTIC`. Without it, a container image is used if Docker has it; wall times then
+  include starting a container and only the stored sizes can be compared.
 * Both tools see the same files in the same four states, and the restores are compared with
   `diff -r`.
 
 ## Columns
 
-* **CPU**: user plus system seconds of the `umbra` process and its threads. It hardly changes with
-  other load on the machine. It is not measured for restic: the container's client process does not
-  carry the container's CPU time.
+* **CPU**: user plus system seconds of the process and its threads, the lowest of the rounds. It
+  hardly changes with other load on the machine.
 * **Wall, best / worst**: over the rounds. On a busy machine these differ a great deal.
 * **Stored / growth**: bytes the repository grew by during the step (`du -sb`).
 * **Peak memory**: the process's peak resident size, which includes the 64 MiB Argon2id buffer.
