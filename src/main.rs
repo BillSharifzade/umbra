@@ -813,6 +813,15 @@ fn cmd_prune(cx: &Ctx, a: &PruneArgs) -> Result<()> {
             &format!("{} packs held by saves in progress", rep.packs_protected),
         );
     }
+    if rep.temporaries_removed > 0 {
+        st.row(
+            "tidied",
+            &format!(
+                "{} leftovers of interrupted writes",
+                rep.temporaries_removed
+            ),
+        );
+    }
     st.row(
         "space",
         &format!(

@@ -133,4 +133,7 @@ impl Storage for FaultStorage {
     fn size(&self, name: &str) -> Result<Option<u64>> {
         self.run(|| self.inner.size(name))
     }
+    fn remove_stale_temporaries(&self, cutoff: i64) -> Result<usize> {
+        self.run(|| self.inner.remove_stale_temporaries(cutoff))
+    }
 }

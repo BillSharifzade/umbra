@@ -213,6 +213,41 @@ impl Storage for LocalStorage {
             Err(e) => Err(Error::io(format!("stat {name}"), e)),
         }
     }
+
+    fn remove_stale_temporaries(&self, cutoff: i64) -> Result<usize> {
+        let mut removed = 0;
+        let mut dirs = vec![self.root.clone()];
+        while let Some(dir) = dirs.pop() {
+            let rd = match fs::read_dir(&dir) {
+                Ok(rd) => rd,
+                Err(e) if e.kind() == ErrorKind::NotFound => continue,
+                Err(e) => return Err(Error::io(format!("listing {}", dir.display()), e)),
+            };
+            for entry in rd.flatten() {
+                let Ok(meta) = fs::symlink_metadata(entry.path()) else {
+                    continue;
+                };
+                if meta.is_dir() {
+                    dirs.push(entry.path());
+                } else if meta.is_file()
+                    && entry.file_name().as_encoded_bytes().starts_with(b".tmp-")
+                    && std::os::unix::fs::MetadataExt::mtime(&meta) < cutoff
+                {
+                    match fs::remove_file(entry.path()) {
+                        Ok(()) => removed += 1,
+                        Err(e) if e.kind() == ErrorKind::NotFound => {}
+                        Err(e) => {
+                            return Err(Error::io(
+                                format!("removing {}", entry.path().display()),
+                                e,
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+        Ok(removed)
+    }
 }
 
 fn map_err(name: &str, e: std::io::Error) -> Error {
@@ -271,6 +306,30 @@ mod tests {
         assert_eq!(s.get("trash/cd/object").unwrap(), b"x");
         // Creating over an existing tree is fine too.
         LocalStorage::create(dir.path().join("a/b/repo")).unwrap();
+    }
+
+    #[test]
+    fn stale_temporaries_are_removed_and_young_ones_are_not() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = LocalStorage::create(dir.path().join("repo")).unwrap();
+        s.put("packs/ab/real", b"x").unwrap();
+        let old = s.root().join("packs/ab/.tmp-old");
+        let young = s.root().join("packs/ab/.tmp-young");
+        fs::write(&old, b"junk").unwrap();
+        fs::write(&young, b"junk").unwrap();
+        let f = File::options().write(true).open(&old).unwrap();
+        f.set_modified(std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1000))
+            .unwrap();
+        drop(f);
+        // The cutoff is between the two.
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::SystemTime::UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64;
+        assert_eq!(s.remove_stale_temporaries(now - 3600).unwrap(), 1);
+        assert!(!old.exists());
+        assert!(young.exists());
+        assert_eq!(s.get("packs/ab/real").unwrap(), b"x");
     }
 
     #[test]

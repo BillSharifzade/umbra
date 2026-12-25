@@ -156,3 +156,36 @@ fn a_failed_prune_leaves_no_tombstones() {
     assert!(prune_all_but_newest(&repo).is_err());
     assert!(s.st.list("tombstones/").unwrap().is_empty());
 }
+
+#[test]
+fn prune_removes_old_leftovers_of_interrupted_writes_on_disk() {
+    use std::sync::Arc;
+    use umbra::storage::LocalStorage;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let trees = Trees::new();
+    let root = tmp.path().join("repo");
+    let st = Arc::new(LocalStorage::create(&root).unwrap().without_sync());
+    let repo = umbra::repo::Repository::init(st, b"pw", init_opts()).unwrap();
+    save_quiet(&repo, &trees.path("t1")).unwrap();
+    let old = root.join("packs/.tmp-0123456789abcdef");
+    std::fs::write(&old, b"half a pack").unwrap();
+    // A prune now (the file is brand new) leaves it alone.
+    prune_all_but_newest(&repo).unwrap();
+    assert!(old.exists());
+    // A prune far in the future removes it.
+    let rep = umbra::prune::prune(
+        &repo,
+        &umbra::prune::PruneOptions {
+            policy: umbra::prune::Policy {
+                keep_last: Some(1),
+                ..umbra::prune::Policy::default()
+            },
+            now: Some(far_future()),
+            ..umbra::prune::PruneOptions::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(rep.temporaries_removed, 1);
+    assert!(!old.exists());
+}

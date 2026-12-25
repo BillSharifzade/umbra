@@ -48,6 +48,12 @@ pub trait Storage: Send + Sync + std::fmt::Debug {
     fn list(&self, prefix: &str) -> Result<Vec<Entry>>;
     /// The size of an object, or `None` if it does not exist.
     fn size(&self, name: &str) -> Result<Option<u64>>;
+    /// Remove leftovers of interrupted writes that `list` does not show and
+    /// that were last modified before `cutoff` (seconds since the epoch).
+    /// Returns how many were removed. Backends that leave none do nothing.
+    fn remove_stale_temporaries(&self, _cutoff: i64) -> Result<usize> {
+        Ok(0)
+    }
 }
 
 /// The longest name any backend must accept.

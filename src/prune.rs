@@ -139,6 +139,8 @@ pub struct PruneReport {
     pub packs_removed: usize,
     pub packs_rewritten: usize,
     pub packs_protected: usize,
+    /// Leftovers of interrupted writes that were removed.
+    pub temporaries_removed: usize,
     pub bytes_freed: u64,
     pub bytes_rewritten: u64,
     pub warnings: Vec<String>,
@@ -387,6 +389,8 @@ fn run(repo: &Repository, opts: &PruneOptions, now: Time) -> Result<PruneReport>
     rep.bytes_freed = rep.bytes_freed.saturating_sub(written);
 
     housekeeping(repo, now, opts.claim_ttl_secs, &kept)?;
+    rep.temporaries_removed =
+        st.remove_stale_temporaries(now.secs.saturating_sub(opts.claim_ttl_secs))?;
     Ok(rep)
 }
 
