@@ -797,15 +797,14 @@ fn cmd_prune(cx: &Ctx, a: &PruneArgs) -> Result<()> {
     for id in &rep.forgotten {
         println!("  {}  {}", st.dim(&" ".repeat(10)), st.dim(&short(id)));
     }
-    let verb = if a.dry_run { "would remove" } else { "removed" };
+    let (rm, rw) = if a.dry_run {
+        ("would remove", "would rewrite")
+    } else {
+        ("removed", "rewrote")
+    };
     st.row(
         "packs",
-        &format!(
-            "{verb} {}, {} {} for rewrite",
-            rep.packs_removed,
-            if a.dry_run { "would mark" } else { "rewrote" },
-            rep.packs_rewritten
-        ),
+        &format!("{rm} {}, {rw} {}", rep.packs_removed, rep.packs_rewritten),
     );
     if rep.packs_protected > 0 {
         st.row(
