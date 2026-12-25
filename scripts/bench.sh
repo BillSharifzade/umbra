@@ -117,9 +117,8 @@ for round in $(seq "$ROUNDS"); do
 done
 
 DATA_MIB=$(mib "$DATA_BYTES")
-echo
-echo "| tool | step | wall, best (s) | wall, worst (s) | CPU (s) | repository growth (MiB) | peak memory |"
-echo "|---|---|---:|---:|---:|---:|---|"
+# One awk program prints both tables; the first is the whole story (for
+# docs/BENCHMARKS.md), the second is the short one for the README.
 awk -F'|' -v data="$DATA_MIB" '
 $2 != "repository size" {
     key = $1 "|" $2
@@ -132,11 +131,27 @@ $2 != "repository size" {
 }
 $2 == "repository size" { size[$1] = $4 }
 END {
+    print ""
+    print "full table"
+    print "| tool | step | wall, best (s) | wall, worst (s) | CPU (s) | repository growth (MiB) | peak memory |"
+    print "|---|---|---:|---:|---:|---:|---|"
     for (i = 1; i <= n; i++) {
         key = order[i]; split(key, p, "|")
         printf "| %s | %s | %.2f | %.2f | %s | %.2f | %s |\n", p[1], p[2], lo[key], hi[key], (cpu[key] + 0 > 0 ? sprintf("%.2f", cpu[key]) : "-"), g[key] / 1048576, (m[key] ? m[key] " MiB" : "-")
     }
     for (tool in size) printf "\nrepository after all steps, %s: %.2f MiB (data set %s MiB)\n", tool, size[tool] / 1048576, data
+
+    print ""
+    print "README table"
+    print "| step | umbra CPU (s) | umbra stored (MiB) | restic stored (MiB) | umbra peak memory |"
+    print "|---|---:|---:|---:|---|"
+    for (i = 1; i <= n; i++) {
+        key = order[i]; split(key, p, "|")
+        if (p[1] != "umbra") continue
+        rk = "restic|" p[2]
+        printf "| %s | %.2f | %.2f | %s | %s |\n", p[2], cpu[key], g[key] / 1048576, (rk in g ? sprintf("%.2f", g[rk] / 1048576) : "-"), (m[key] ? m[key] " MiB" : "-")
+    }
+    printf "| repository after all steps | | %.2f | %s | |\n", size["umbra"] / 1048576, ("restic" in size ? sprintf("%.2f", size["restic"] / 1048576) : "-")
 }' "$ROWS"
 echo
 echo "load average at the end: $(cut -d' ' -f1-3 /proc/loadavg)"
