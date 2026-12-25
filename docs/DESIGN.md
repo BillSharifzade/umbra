@@ -52,7 +52,7 @@ The `config` object is a fixed 137-byte record: a plaintext header (magic,
 version, repository id, Argon2 parameters, salt, chunk sizes) followed by the
 wrapped master key. The header is the associated data of the wrapping, so
 no parameter can be altered without the unwrap failing. Parameters read from
-storage are bounded before use (memory at most 4 GiB, passes at most 64, lanes
+storage are bounded before use (memory at most 1 GiB, passes at most 64, lanes
 at most 64), so a hostile config cannot make `open` allocate without limit.
 
 Changing the passphrase derives a new KEK under a new salt and rewrites
@@ -195,24 +195,31 @@ decision can be seen before it is final. Prune is arranged as follows.
 1. **Lock.** Write `locks/<id>`, list `locks/`, and give up if any other
    unexpired lock is present. Both of two racing prunes see each other and
    both give up. A lock expires after two hours by default.
-2. **Mark.** Select snapshots by the keep rules, write tombstones for the ones
-   to forget, delete them, and walk the remaining ones to find every blob they
-   need. If any snapshot is unreadable, or a needed blob is in no pack, prune
-   stops before deleting anything.
-3. **Plan.** A pack with no needed blob is dead. A pack with more than
+2. **Mark.** Select snapshots by the keep rules and walk the ones to keep to
+   find every blob they need. If any snapshot is unreadable (not only a kept
+   one), a directory cannot be read, or a needed blob is in no readable pack,
+   prune stops. Nothing has been changed at this point: the snapshots to forget
+   are still there.
+3. **Plan and copy.** A pack with no needed blob is dead. A pack with more than
    `--max-unused` (25%) unneeded bytes is rewritten: its needed blobs are
    verified (decrypted and re-hashed, so damage is never copied forward) and
    copied, still sealed, into new packs. Packs that a live claim names are left
-   alone.
-4. **Set aside.** Dead and rewritten packs are moved to `trash/`. Readers,
+   alone. A failure here also changes nothing that matters: the new packs are
+   only extra copies.
+4. **Forget.** Only now are tombstones written for the snapshots to forget and
+   those snapshots deleted. They are the older copies, possibly the only intact
+   ones, so they go after every check that could have found the kept snapshots
+   to be damaged.
+5. **Set aside.** Dead and rewritten packs are moved to `trash/`. Readers,
    including `restore` and `check`, also read packs from `trash/`, so nothing
    is unreadable at any moment.
-5. **Look again.** Read the claims, then list the snapshots. A pack that a
+6. **Look again.** Read the claims, then list the snapshots. A pack that a
    claim names moves back. If a snapshot appears that step 2 did not see,
    everything moves back and prune reports a conflict.
-6. **Delete** what is still in `trash/`, remove claims and staged packs of
-   saves that have been silent for 24 hours, and remove tombstones that no
-   snapshot refers to.
+7. **Delete** what is still in `trash/`, remove claims and staged packs of
+   saves that have been silent for 24 hours, remove tombstones that no
+   snapshot refers to, and remove `.tmp-*` leftovers of interrupted writes
+   that are older than the claim lifetime (local backend).
 
 Why a save and a prune cannot break each other. A save writes its claim (a),
 verifies its reused packs (c), writes its snapshot (d), and deletes its claim
@@ -224,8 +231,32 @@ If the save verifies after `m`, the pack is missing and the save fails with a
 conflict instead of committing. A snapshot that prune did not see at step 2
 makes prune undo its own moves, and a new pack that a save has already
 renamed into `packs/` is protected by the same claim. If prune is killed
-between steps 4 and 6, the packs sit in `trash/` and stay readable, and the
+between steps 5 and 7, the packs sit in `trash/` and stay readable, and the
 next prune moves them back before it starts.
+
+Forgetting the old snapshots (step 4) takes no part in this argument. It only
+removes snapshot objects, which prune has already decided to drop, and a save
+that reuses data from one of them is protected by its claim, not by the
+snapshot. That is why the step can wait until the checks are done.
+
+What prune does and does not verify before step 4:
+
+* Every kept snapshot object and every directory blob it reaches must decrypt
+  and decode, and every blob they name must be in a pack whose header is
+  readable. A pack whose length disagrees with its footer or with the offsets
+  in its header (truncated or extended) fails that test and is listed as
+  damaged; blobs that exist only there count as missing and prune stops.
+* A damaged pack is never rewritten or deleted: prune does not know what is in
+  it. Prune warns about it and carries on if nothing needed lives there.
+* Blobs in packs that are not rewritten are not read, so a flipped byte inside
+  a chunk that only a kept snapshot has is not noticed. Run
+  `umbra check --read-data` before pruning; `prune` says so in its help.
+  Packs that are rewritten are read and every blob in them is verified.
+
+`tests/prune_safety.rs` covers the cases above: deleted, truncated and
+footer-damaged packs of the newest snapshot, a corrupted newest snapshot
+object, and damage found while copying blobs forward. Each asserts that the
+older snapshots are still listed, restore, and have no tombstone.
 
 `tests/faults.rs` runs a whole save at every storage operation of a prune, and
 a whole prune at every storage operation of a save, and checks that the
@@ -238,6 +269,23 @@ claim lifetime. A save that stalls for longer than 24 hours between two
 storage operations can lose the protection of its claim; the check in commit
 step 3 still catches a pack that is already gone, but not one deleted between
 step 3 and step 4.
+
+## Durability
+
+`LocalStorage` makes every write durable before it returns: file contents are
+synced before the rename, and the directory that holds the new entry is synced
+after. When a write needs directories that do not exist yet (`packs/ab/`), each
+new directory is created one level at a time and the parent of every directory
+created is synced too, so a power cut cannot lose the directory while keeping
+the snapshot written after it. The same is done for the repository directory
+itself on `init`. This is reasoned from the POSIX contract and is not
+exercised by a power-cut test; `FaultStorage` models crashes between
+operations, not partial persistence within one.
+
+An interrupted `put` can leave a `.tmp-*` file next to its target. `list` does
+not show them. `prune` deletes those older than the claim lifetime (24 hours
+by default) through `Storage::remove_stale_temporaries`; backends that leave
+no such files do nothing.
 
 ## Restore
 
