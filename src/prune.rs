@@ -115,6 +115,9 @@ pub struct PruneOptions {
     pub claim_ttl_secs: i64,
     /// A prune lock this old belongs to a dead prune.
     pub lock_ttl_secs: i64,
+    /// Before anything is forgotten, read and authenticate every blob the
+    /// snapshots to keep need.
+    pub read_data: bool,
     /// Override the clock (tests).
     pub now: Option<Time>,
 }
@@ -127,6 +130,7 @@ impl Default for PruneOptions {
             max_unused: 0.25,
             claim_ttl_secs: 24 * 3600,
             lock_ttl_secs: 2 * 3600,
+            read_data: false,
             now: None,
         }
     }
@@ -141,6 +145,9 @@ pub struct PruneReport {
     pub packs_protected: usize,
     /// Leftovers of interrupted writes that were removed.
     pub temporaries_removed: usize,
+    /// Bytes of packs read to authenticate the blobs of the kept snapshots,
+    /// if that was asked for.
+    pub data_verified: Option<u64>,
     pub bytes_freed: u64,
     pub bytes_rewritten: u64,
     pub warnings: Vec<String>,
@@ -260,6 +267,22 @@ fn run(repo: &Repository, opts: &PruneOptions, now: Time) -> Result<PruneReport>
         return Err(Error::corrupt(format!(
             "{missing} blobs needed by the snapshots to keep are in no readable pack{damaged}; nothing is deleted. Run `umbra check`"
         )));
+    }
+
+    if opts.read_data {
+        let wanted: IdSet = needed.iter().copied().collect();
+        let mut found = crate::check::CheckReport::default();
+        let mut bad = IdSet::default();
+        crate::check::verify_packs(repo, &index, Some(&wanted), &mut found, &mut bad);
+        if let Some(p) = found.problems.first() {
+            return Err(Error::corrupt(format!(
+                "{} problems in the data of the snapshots to keep (first: {}: {}); nothing is deleted. Run `umbra check --read-data`",
+                found.problems.len(),
+                p.object,
+                p.what
+            )));
+        }
+        rep.data_verified = Some(found.bytes_verified);
     }
 
     // Each needed blob counts toward the first pack that holds it.

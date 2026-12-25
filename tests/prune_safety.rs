@@ -189,3 +189,61 @@ fn prune_removes_old_leftovers_of_interrupted_writes_on_disk() {
     assert_eq!(rep.temporaries_removed, 1);
     assert!(!old.exists());
 }
+
+fn flip_middle_of_newest_packs(s: &Setup) {
+    for p in &s.newest_packs {
+        let mut b = s.st.get(p).unwrap();
+        let mid = b.len() / 2;
+        b[mid] ^= 0x01;
+        s.st.put(p, &b).unwrap();
+    }
+}
+
+fn prune_keep_one(
+    repo: &umbra::repo::Repository,
+    read_data: bool,
+) -> umbra::Result<umbra::prune::PruneReport> {
+    umbra::prune::prune(
+        repo,
+        &umbra::prune::PruneOptions {
+            policy: umbra::prune::Policy {
+                keep_last: Some(1),
+                ..umbra::prune::Policy::default()
+            },
+            read_data,
+            ..umbra::prune::PruneOptions::default()
+        },
+    )
+}
+
+#[test]
+fn read_data_finds_a_flipped_byte_before_anything_is_forgotten() {
+    let s = setup();
+    flip_middle_of_newest_packs(&s);
+    let repo = open(&s.st);
+    let err = prune_keep_one(&repo, true).unwrap_err();
+    assert!(err.to_string().contains("nothing is deleted"), "{err}");
+    assert_older_snapshots_survive(&s);
+    assert!(s.st.list("tombstones/").unwrap().is_empty());
+}
+
+#[test]
+fn without_read_data_a_flipped_byte_is_not_seen_and_the_report_says_so() {
+    let s = setup();
+    flip_middle_of_newest_packs(&s);
+    let repo = open(&s.st);
+    let rep = prune_keep_one(&repo, false).unwrap();
+    // This is the limit that `read_data` exists for.
+    assert_eq!(rep.data_verified, None);
+    assert_eq!(repo.load_snapshots().unwrap().items.len(), 1);
+}
+
+#[test]
+fn read_data_on_a_healthy_repository_reads_and_prunes() {
+    let s = setup();
+    let repo = open(&s.st);
+    let rep = prune_keep_one(&repo, true).unwrap();
+    assert!(rep.data_verified.is_some_and(|b| b > 0));
+    assert_eq!(rep.forgotten.len(), 2);
+    assert_healthy(&s.st, &[&s.trees.path("t3")]);
+}

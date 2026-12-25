@@ -44,7 +44,7 @@ umbra sky --svg sky.svg
 * Files are cut into chunks of about 1 MiB with a FastCDC-style rolling hash. Inserting bytes into a file only changes the chunks around the insertion, so the rest is found again.
 * The table that drives the rolling hash, and the names of chunks, come from a secret. A storage provider that holds a copy of a file cannot find it in the repository by hashing it or by cutting it the same way. The lengths of the sealed chunks are still visible to it.
 * Chunks are compressed, encrypted and packed into objects of about 8 MiB. A snapshot is a small encrypted record pointing at an encrypted tree of directories; names, modes, times, link targets and the saved path are inside the encryption.
-* Nothing becomes visible until the snapshot is written, and that is last. A save that dies leaves unreferenced objects. `prune` checks that everything the snapshots it keeps need is present before it forgets any other snapshot, moves what it wants to delete aside, looks again for snapshots and saves in progress, and only then deletes.
+* Nothing becomes visible until the snapshot is written, and that is last. A save that dies leaves unreferenced objects. `prune` checks that everything the snapshots it keeps need is present (with `--read-data`, also intact) before it forgets any other snapshot, moves what it wants to delete aside, looks again for snapshots and saves in progress, and only then deletes.
 * Restore creates everything relative to an open directory with `O_NOFOLLOW`: never through a symlink, never outside the destination.
 
 [docs/DESIGN.md](docs/DESIGN.md) has the formats, the key schedule, the save and prune protocols and the argument for why they are safe together.
@@ -77,7 +77,7 @@ The small edit changed 1 file; the insert step put 37 bytes into the middle of e
 
 ## Tests
 
-107 tests: round trips of generated trees, crashes injected at every storage operation of save and prune, a save run at every step of a prune and the reverse, every object of a repository tampered with in nine ways, hand-built hostile snapshots, prune with damaged snapshots, and the command line. See [docs/TESTING.md](docs/TESTING.md).
+111 tests: round trips of generated trees, crashes injected at every storage operation of save and prune, a save run at every step of a prune and the reverse, every object of a repository tampered with in nine ways, hand-built hostile snapshots, prune with damaged snapshots, and the command line. See [docs/TESTING.md](docs/TESTING.md).
 
 ## Limits
 
@@ -94,7 +94,7 @@ Not protected:
 
 Behaviour to know about:
 
-* `prune` checks that the snapshots it keeps can be read and that their blobs are present in readable packs, and deletes nothing otherwise. It does not read all data, so run `umbra check --read-data` first.
+* `prune` checks that the snapshots it keeps can be read and that their blobs are present in readable packs, and deletes nothing otherwise. It does not read the contents of those blobs unless you give `--read-data`, which authenticates every blob the kept snapshots need before anything is forgotten and stops if one fails. Without the flag, the report says that the contents were not read.
 * Restore keeps contents, permission bits (setuid and setgid are dropped), modification times, symlinks, empty files and directories, and holes. It does not keep owners, extended attributes, ACLs, hard links (each name becomes its own file), special files, access and change times, or the mode and time of the destination directory itself.
 * A file whose size and modification time are unchanged, and at least two seconds older than the previous snapshot, is not re-read; `--rehash` turns that off. Files that change while being read are saved as read and reported.
 * `prune` and saves in progress rely on claim lifetimes (24 hours) and lock lifetimes (2 hours) measured with the local clock.

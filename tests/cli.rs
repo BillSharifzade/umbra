@@ -322,3 +322,61 @@ fn the_repository_inside_the_saved_directory_is_left_out() {
     );
     assert!(!out.join("backup").exists());
 }
+
+#[test]
+fn prune_read_data_stops_on_damage_and_the_report_says_what_was_not_read() {
+    let e = Env::new();
+    let src = e.p("src");
+    make_src(&src);
+    e.init();
+    e.ok(&["save", src.to_str().unwrap()]);
+    let first = e.ok(&["save", "--quiet", src.to_str().unwrap()]);
+    let first = first.trim();
+    fs::write(src.join("new.bin"), pseudo(60_000, 99)).unwrap();
+    e.ok(&["save", src.to_str().unwrap()]);
+
+    // Healthy: the line is printed without the flag, and a verification
+    // line with it.
+    let out = e.ok(&["prune", "--keep-last", "3", "--dry-run"]);
+    assert!(
+        out.contains("were not read") && out.contains("--read-data"),
+        "{out}"
+    );
+    let out = e.ok(&["prune", "--keep-last", "3", "--read-data", "--dry-run"]);
+    assert!(
+        out.contains("verified") && !out.contains("were not read"),
+        "{out}"
+    );
+    assert!(!out.contains("for rewrite"), "{out}");
+
+    // One flipped byte in a pack that only the newest snapshot needs.
+    let victim = walk(&e.p("repo/packs"))
+        .into_iter()
+        .max_by_key(|p| fs::metadata(p).unwrap().modified().unwrap())
+        .unwrap();
+    let mut b = fs::read(&victim).unwrap();
+    let mid = b.len() / 2;
+    b[mid] ^= 0x01;
+    fs::write(&victim, b).unwrap();
+
+    let o = e.umbra(
+        "correct horse",
+        &["prune", "--keep-last", "1", "--read-data"],
+    );
+    assert_eq!(o.status.code(), Some(1));
+    assert!(
+        text(&o.stderr).contains("nothing is deleted"),
+        "{}",
+        text(&o.stderr)
+    );
+    assert_eq!(
+        e.ok(&["list"])
+            .lines()
+            .filter(|l| l.contains("src"))
+            .count(),
+        3
+    );
+    let out = e.p("restored");
+    e.ok(&["restore", &first[..8], out.to_str().unwrap()]);
+    assert_eq!(fs::read(out.join("docs/b.bin")).unwrap(), pseudo(70_000, 5));
+}

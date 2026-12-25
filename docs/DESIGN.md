@@ -248,14 +248,24 @@ What prune does and does not verify before step 4:
   damaged; blobs that exist only there count as missing and prune stops.
 * A damaged pack is never rewritten or deleted: prune does not know what is in
   it. Prune warns about it and carries on if nothing needed lives there.
-* Blobs in packs that are not rewritten are not read, so a flipped byte inside
-  a chunk that only a kept snapshot has is not noticed. Run
-  `umbra check --read-data` before pruning; `prune` says so in its help.
+* Without `--read-data`, blobs in packs that are not rewritten are not read,
+  so a flipped byte inside a chunk that only a kept snapshot has is not
+  noticed, and prune would delete the older, intact copy. The report then
+  says "contents of the kept snapshots were not read" and names the flag.
   Packs that are rewritten are read and every blob in them is verified.
+* With `--read-data`, prune reads the packs that hold the needed blobs (each
+  blob in the pack that `restore` would use) and decrypts and re-hashes every
+  needed blob, using the same code as `check --read-data`. Any failure,
+  including a pack that has vanished since the index was built, stops prune
+  at step 2 with "nothing is deleted". Damage to blobs nobody needs is not
+  judged, and the pack-level name hash is not checked, so an unreadable
+  corner of an otherwise unused pack cannot block pruning. This costs a read
+  of the packs involved.
 
 `tests/prune_safety.rs` covers the cases above: deleted, truncated and
 footer-damaged packs of the newest snapshot, a corrupted newest snapshot
-object, and damage found while copying blobs forward. Each asserts that the
+object, damage found while copying blobs forward, and a flipped byte caught
+with `--read-data` and (as the documented limit) not caught without it. Each asserts that the
 older snapshots are still listed, restore, and have no tombstone.
 
 `tests/faults.rs` runs a whole save at every storage operation of a prune, and

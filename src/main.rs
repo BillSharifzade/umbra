@@ -63,8 +63,10 @@ enum Cmd {
     /// Forget old snapshots and reclaim space.
     ///
     /// Nothing is forgotten unless every snapshot that is kept can be read and
-    /// every blob it needs is present. Prune does not read all data; run
-    /// `umbra check --read-data` first.
+    /// every blob it needs is present. Without `--read-data` the contents of
+    /// those blobs are not read, so a flipped byte inside a chunk goes
+    /// unnoticed; give `--read-data` (or run `umbra check --read-data` first)
+    /// whenever older snapshots are being forgotten.
     Prune(PruneArgs),
     /// Change the passphrase. No data is re-encrypted.
     Passwd(PasswdArgs),
@@ -167,6 +169,10 @@ struct PruneArgs {
     /// Say what would happen and change nothing.
     #[arg(short = 'n', long)]
     dry_run: bool,
+    /// Before forgetting anything, read and authenticate every blob the
+    /// snapshots to keep need, and stop if one is damaged.
+    #[arg(long)]
+    read_data: bool,
 }
 
 #[derive(Args)]
@@ -778,6 +784,7 @@ fn cmd_prune(cx: &Ctx, a: &PruneArgs) -> Result<()> {
         max_unused: f64::from(a.max_unused) / 100.0,
         claim_ttl_secs: parse_age(&a.claim_ttl)?,
         lock_ttl_secs: parse_age(&a.lock_ttl)?,
+        read_data: a.read_data,
         now: None,
     };
     let rep = prune(&repo, &opts)?;
@@ -796,6 +803,22 @@ fn cmd_prune(cx: &Ctx, a: &PruneArgs) -> Result<()> {
     );
     for id in &rep.forgotten {
         println!("  {}  {}", st.dim(&" ".repeat(10)), st.dim(&short(id)));
+    }
+    match rep.data_verified {
+        Some(bytes) => st.row(
+            "data",
+            &format!(
+                "contents of the kept snapshots verified ({} read)",
+                format::bytes(bytes)
+            ),
+        ),
+        None => st.row(
+            "data",
+            &format!(
+                "contents of the kept snapshots were not read; add {} to verify them",
+                st.accent("--read-data")
+            ),
+        ),
     }
     let (rm, rw) = if a.dry_run {
         ("would remove", "would rewrite")

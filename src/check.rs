@@ -98,7 +98,7 @@ pub fn check(repo: &Repository, opts: CheckOptions) -> crate::Result<CheckReport
 
     let mut bad_blobs: IdSet = IdSet::default();
     if opts.read_data {
-        verify_all_packs(repo, &index, &mut rep, &mut bad_blobs);
+        verify_packs(repo, &index, None, &mut rep, &mut bad_blobs);
     }
 
     // Walk every snapshot.
@@ -189,31 +189,57 @@ pub fn check(repo: &Repository, opts: CheckOptions) -> crate::Result<CheckReport
     Ok(rep)
 }
 
-fn verify_all_packs(
+/// Read packs and authenticate what is in them. With `only` set, just the
+/// blobs in that set (each in the pack `restore` would read it from) are
+/// opened, and the rest of a pack is neither judged nor reported; otherwise
+/// every pack is read in full, its name is checked, and every blob is opened.
+/// Problems go into `rep`, ids of blobs that failed into `bad`.
+pub(crate) fn verify_packs(
     repo: &Repository,
     index: &crate::repo::Index,
+    only: Option<&IdSet>,
     rep: &mut CheckReport,
     bad: &mut IdSet,
 ) {
+    let todo: Vec<usize> = (0..index.packs.len())
+        .filter(|&i| {
+            only.is_none_or(|set| {
+                index
+                    .packs
+                    .get(i)
+                    .is_some_and(|p| p.entries.iter().any(|e| wanted(index, set, e, i)))
+            })
+        })
+        .collect();
     let next = AtomicUsize::new(0);
     let results: Mutex<Vec<(String, String, u64, Vec<Id>)>> = Mutex::new(Vec::new());
-    let workers = index.packs.len().clamp(1, 4);
+    let workers = todo.len().clamp(1, 4);
     std::thread::scope(|s| {
         for _ in 0..workers {
             s.spawn(|| {
                 loop {
-                    let i = next.fetch_add(1, Ordering::Relaxed);
+                    let n = next.fetch_add(1, Ordering::Relaxed);
+                    let Some(&i) = todo.get(n) else { break };
                     let Some(p) = index.packs.get(i) else { break };
                     let path = p.path();
                     let mut problems = Vec::new();
                     let mut bytes = 0u64;
                     let mut bad_ids = Vec::new();
                     match repo.storage().get(&path) {
-                        Err(Error::NotFound(_)) => {}
+                        Err(Error::NotFound(_)) if only.is_none() => {}
                         Err(e) => problems.push(e.to_string()),
                         Ok(data) => {
                             bytes = data.len() as u64;
-                            match pack::verify_bytes(repo.keys(), &p.name, &data) {
+                            let entries = match only {
+                                None => pack::verify_bytes(repo.keys(), &p.name, &data),
+                                Some(set) => Ok(p
+                                    .entries
+                                    .iter()
+                                    .filter(|e| wanted(index, set, e, i))
+                                    .copied()
+                                    .collect()),
+                            };
+                            match entries {
                                 Err(e) => problems.push(e.to_string()),
                                 Ok(entries) => {
                                     for e in entries {
@@ -257,4 +283,9 @@ fn verify_all_packs(
         }
         bad.extend(ids);
     }
+}
+
+/// Is this entry of pack `i` a needed blob, held by the pack that readers use?
+fn wanted(index: &crate::repo::Index, set: &IdSet, e: &pack::BlobEntry, i: usize) -> bool {
+    set.contains(&e.id) && index.get(&e.id).is_some_and(|l| l.pack as usize == i)
 }

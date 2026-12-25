@@ -1,6 +1,6 @@
 # Testing
 
-107 tests (70 unit, 37 integration), run with `cargo test`. `cargo fmt --check` and
+111 tests (70 unit, 41 integration), run with `cargo test`. `cargo fmt --check` and
 `cargo clippy --all-targets --all-features -- -D warnings` are clean; CI runs both, the tests and a
 release build.
 
@@ -30,7 +30,10 @@ exercised by a power-cut test.
 When the newest snapshot is damaged (its packs deleted, truncated, or with a destroyed footer; its
 snapshot object corrupted; a pack that must be rewritten containing a flipped byte), `prune
 --keep-last 1` must fail, leave every older snapshot listed and restorable, and write no tombstone.
-A last test checks that prune removes old `.tmp-*` leftovers on disk and leaves young ones.
+With `--read-data` a flipped byte inside a pack that only the newest snapshot needs
+also stops prune, in the library and through the binary (exit status 1, three snapshots
+still listed, the oldest restores); without the flag the same damage is not seen, and
+the report says the contents were not read. A last test checks that prune removes old `.tmp-*` leftovers on disk and leaves young ones.
 
 ## Tampering: `tests/tamper.rs`
 
