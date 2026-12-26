@@ -8,7 +8,7 @@ Encrypted, deduplicating snapshots, on storage that is allowed to learn as littl
 
 ## Try it in a minute
 
-Needs Rust 1.98 or newer (`rust-version` in `Cargo.toml`; only 1.100 has been used so far).
+Needs Rust 1.98 or newer.
 
 ```sh
 cargo build --release --locked --bin umbra --example corpus
