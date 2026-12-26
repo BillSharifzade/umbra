@@ -5,6 +5,7 @@ edition = "2024"
 rust-version = "1.98"
 description = "Encrypted, deduplicating snapshots: a backup tool whose storage learns as little as possible"
 license = "MIT OR Apache-2.0"
+repository = "https://github.com/BillSharifzade/umbra"
 readme = "README.md"
 keywords = ["backup", "encryption", "deduplication", "cdc"]
 categories = ["command-line-utilities", "cryptography", "filesystem"]
